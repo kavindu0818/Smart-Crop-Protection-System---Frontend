@@ -1,0 +1,788 @@
+import React, { useEffect, useRef, useState } from "react";
+import {
+  Camera,
+  RotateCcw,
+  Check,
+  Eye,
+  ShieldAlert,
+  Sliders,
+  Trash2,
+  Layers,
+  Activity,
+  VideoOff,
+  Sparkles,
+  Maximize,
+  Compass,
+} from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Slider } from "@/components/ui/slider";
+import { Switch } from "@/components/ui/switch";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { type Point, type Zone } from "@/lib/mock-data";
+import { generateOffsetPolygon } from "@/lib/polygon-offset";
+
+interface CameraZoneDrawerProps {
+  initialZone?: Zone | null;
+  onSave: (zone: Zone) => void;
+  onCancel: () => void;
+}
+
+export function CameraZoneDrawer({ initialZone, onSave, onCancel }: CameraZoneDrawerProps) {
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const offscreenCanvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  const [cameraActive, setCameraActive] = useState(false);
+  const [cameraError, setCameraError] = useState<string | null>(null);
+
+  // Form Metadata State
+  const [name, setName] = useState(initialZone?.name || "New Camera Zone");
+  const [type, setType] = useState<Zone["type"]>(initialZone?.type || "boundary");
+  const [color, setColor] = useState(
+    initialZone?.color || (initialZone?.type === "boundary" ? "#ef4444" : "#22c55e"),
+  );
+  const [sensitivity, setSensitivity] = useState(initialZone?.sensitivity || 50);
+
+  // 20-Meter Auto Offset Outer Boundary State
+  const [enableBuffer, setEnableBuffer] = useState(
+    initialZone?.enableBufferZone !== undefined ? initialZone.enableBufferZone : true,
+  );
+  const [bufferDistance, setBufferDistance] = useState(initialZone?.bufferDistanceMeters || 20);
+
+  // Primary Land Boundary Polygon Vertices (Normalized 0..1)
+  const [points, setPoints] = useState<Point[]>(
+    initialZone?.polygonPoints && initialZone.polygonPoints.length >= 3
+      ? initialZone.polygonPoints
+      : [
+          { x: 0.25, y: 0.25 },
+          { x: 0.75, y: 0.25 },
+          { x: 0.75, y: 0.75 },
+          { x: 0.25, y: 0.75 },
+        ],
+  );
+
+  // Auto-calculated 20m outer offset polygon points
+  const bufferPoints =
+    enableBuffer && points.length >= 3 ? generateOffsetPolygon(points, bufferDistance) : [];
+
+  const [draggedIdx, setDraggedIdx] = useState<number | null>(null);
+  const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
+  const [viewMode, setViewMode] = useState<"feed" | "mask" | "motion">("feed");
+  const [intrusionAlert, setIntrusionAlert] = useState<"none" | "warning" | "critical">("none");
+
+  // Synchronous Refs for smooth non-blocking canvas loop
+  const pointsRef = useRef<Point[]>(points);
+  const bufferPointsRef = useRef<Point[]>(bufferPoints);
+  const colorRef = useRef<string>(color);
+  const sensitivityRef = useRef<number>(sensitivity);
+  const viewModeRef = useRef<"feed" | "mask" | "motion">(viewMode);
+  const draggedIdxRef = useRef<number | null>(draggedIdx);
+  const hoveredIdxRef = useRef<number | null>(hoveredIdx);
+  const intrusionAlertRef = useRef<"none" | "warning" | "critical">("none");
+  const mediaStreamRef = useRef<MediaStream | null>(null);
+
+  const prevImageDataRef = useRef<ImageData | null>(null);
+  const animFrameIdRef = useRef<number | null>(null);
+  const frameCountRef = useRef<number>(0);
+
+  // Keep refs in sync with state
+  useEffect(() => {
+    pointsRef.current = points;
+  }, [points]);
+  useEffect(() => {
+    bufferPointsRef.current = bufferPoints;
+  }, [bufferPoints]);
+  useEffect(() => {
+    colorRef.current = color;
+  }, [color]);
+  useEffect(() => {
+    sensitivityRef.current = sensitivity;
+  }, [sensitivity]);
+  useEffect(() => {
+    viewModeRef.current = viewMode;
+  }, [viewMode]);
+  useEffect(() => {
+    draggedIdxRef.current = draggedIdx;
+  }, [draggedIdx]);
+  useEffect(() => {
+    hoveredIdxRef.current = hoveredIdx;
+  }, [hoveredIdx]);
+
+  // Point-in-polygon algorithm for dual-zone intrusion check
+  const isPointInPolygon = (pt: Point, poly: Point[]): boolean => {
+    let inside = false;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const xi = poly[i].x,
+        yi = poly[i].y;
+      const xj = poly[j].x,
+        yj = poly[j].y;
+      const intersect =
+        yi > pt.y !== yj > pt.y && pt.x < ((xj - xi) * (pt.y - yi)) / (yj - yi) + xi;
+      if (intersect) inside = !inside;
+    }
+    return inside;
+  };
+
+  // Safe Camera Stream Inquirer
+  const startCamera = async () => {
+    try {
+      setCameraError(null);
+      if (mediaStreamRef.current) {
+        mediaStreamRef.current.getTracks().forEach((t) => t.stop());
+        mediaStreamRef.current = null;
+      }
+
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { width: { ideal: 1280 }, height: { ideal: 720 } },
+        audio: false,
+      });
+
+      mediaStreamRef.current = stream;
+      if (videoRef.current) {
+        videoRef.current.srcObject = stream;
+        await videoRef.current.play().catch(() => {});
+      }
+      setCameraActive(true);
+    } catch (err: any) {
+      console.error("Camera Initialization Error:", err);
+      setCameraError("Camera permission denied or camera device is busy.");
+      setCameraActive(false);
+    }
+  };
+
+  const stopCamera = () => {
+    if (mediaStreamRef.current) {
+      mediaStreamRef.current.getTracks().forEach((t) => t.stop());
+      mediaStreamRef.current = null;
+    }
+    if (videoRef.current) {
+      videoRef.current.srcObject = null;
+    }
+    setCameraActive(false);
+  };
+
+  useEffect(() => {
+    startCamera();
+    return () => {
+      stopCamera();
+      if (animFrameIdRef.current) {
+        cancelAnimationFrame(animFrameIdRef.current);
+      }
+    };
+  }, []);
+
+  // Render Loop for Dual Polygon Boundaries (Land + Auto 20m Outer Offset)
+  useEffect(() => {
+    if (!cameraActive) return;
+
+    const renderOverlay = () => {
+      const canvas = canvasRef.current;
+      const video = videoRef.current;
+      if (!canvas || !video) {
+        animFrameIdRef.current = requestAnimationFrame(renderOverlay);
+        return;
+      }
+
+      const ctx = canvas.getContext("2d");
+      if (!ctx) {
+        animFrameIdRef.current = requestAnimationFrame(renderOverlay);
+        return;
+      }
+
+      const rect = canvas.getBoundingClientRect();
+      const w = (canvas.width = rect.width || 640);
+      const h = (canvas.height = rect.height || 360);
+
+      ctx.clearRect(0, 0, w, h);
+
+      const pts = pointsRef.current;
+      const bPts = bufferPointsRef.current;
+      const mode = viewModeRef.current;
+      const curColor = colorRef.current;
+      const sens = sensitivityRef.current;
+
+      // 1. Dual-Zone CV Motion Differencing (Throttled for high performance)
+      frameCountRef.current++;
+      if (
+        (mode === "motion" || mode === "mask") &&
+        pts.length >= 3 &&
+        video.readyState >= 2 &&
+        video.videoWidth > 0 &&
+        frameCountRef.current % 4 === 0
+      ) {
+        try {
+          if (!offscreenCanvasRef.current) {
+            offscreenCanvasRef.current = document.createElement("canvas");
+          }
+          const offCanvas = offscreenCanvasRef.current;
+          const procW = 160;
+          const procH = 90;
+          offCanvas.width = procW;
+          offCanvas.height = procH;
+
+          const offCtx = offCanvas.getContext("2d", { willReadFrequently: true });
+          if (offCtx) {
+            offCtx.drawImage(video, 0, 0, procW, procH);
+            const currData = offCtx.getImageData(0, 0, procW, procH);
+
+            let landIntrusion = false;
+            let bufferIntrusion = false;
+
+            if (prevImageDataRef.current) {
+              const curr = currData.data;
+              const prev = prevImageDataRef.current.data;
+              const threshold = 110 - sens;
+
+              for (let py = 0; py < procH; py += 3) {
+                for (let px = 0; px < procW; px += 3) {
+                  const normPt = { x: px / procW, y: py / procH };
+                  const inLand = isPointInPolygon(normPt, pts);
+                  const inBuffer = bPts.length >= 3 && isPointInPolygon(normPt, bPts);
+
+                  if (inLand || inBuffer) {
+                    const idx = (py * procW + px) * 4;
+                    const diff =
+                      (Math.abs(curr[idx] - prev[idx]) +
+                        Math.abs(curr[idx + 1] - prev[idx + 1]) +
+                        Math.abs(curr[idx + 2] - prev[idx + 2])) /
+                      3;
+
+                    if (diff > threshold) {
+                      if (inLand) landIntrusion = true;
+                      else if (inBuffer) bufferIntrusion = true;
+
+                      ctx.fillStyle = inLand
+                        ? "rgba(239, 68, 68, 0.95)"
+                        : "rgba(245, 158, 11, 0.95)";
+                      ctx.beginPath();
+                      ctx.arc(normPt.x * w, normPt.y * h, 4, 0, Math.PI * 2);
+                      ctx.fill();
+                    }
+                  }
+                }
+              }
+            }
+            prevImageDataRef.current = currData;
+
+            const statusLevel = landIntrusion ? "critical" : bufferIntrusion ? "warning" : "none";
+            if (intrusionAlertRef.current !== statusLevel) {
+              intrusionAlertRef.current = statusLevel;
+              setIntrusionAlert(statusLevel);
+            }
+          }
+        } catch (e) {
+          // ignore
+        }
+      }
+
+      // 2. Binary Mask View Mode
+      if (mode === "mask" && pts.length >= 3) {
+        ctx.fillStyle = "rgba(0, 0, 0, 0.85)";
+        ctx.fillRect(0, 0, w, h);
+
+        // Fill 20m buffer mask in dark grey
+        if (bPts.length >= 3) {
+          ctx.beginPath();
+          ctx.moveTo(bPts[0].x * w, bPts[0].y * h);
+          for (let i = 1; i < bPts.length; i++) ctx.lineTo(bPts[i].x * w, bPts[i].y * h);
+          ctx.closePath();
+          ctx.fillStyle = "#475569";
+          ctx.fill();
+        }
+
+        // Fill Primary land boundary mask in bright white
+        ctx.beginPath();
+        ctx.moveTo(pts[0].x * w, pts[0].y * h);
+        for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x * w, pts[i].y * h);
+        ctx.closePath();
+        ctx.fillStyle = "#ffffff";
+        ctx.fill();
+
+        ctx.font = "bold 13px sans-serif";
+        ctx.fillStyle = "#22c55e";
+        ctx.fillText("OPENCV DUAL POLYGON MASK (LAND + 20M OUTER BUFFER)", 16, 26);
+      }
+
+      // 3. Render Dual Boundary Polygons (Land Boundary + Auto 20m Outer Boundary)
+      if (pts.length > 0 && mode !== "mask") {
+        // --- A. Draw Outer 20m Perimeter Buffer Boundary (Dashed Polygon) ---
+        if (bPts.length >= 3) {
+          ctx.save();
+          ctx.beginPath();
+          ctx.moveTo(bPts[0].x * w, bPts[0].y * h);
+          for (let i = 1; i < bPts.length; i++) {
+            ctx.lineTo(bPts[i].x * w, bPts[i].y * h);
+          }
+          ctx.closePath();
+          ctx.fillStyle =
+            intrusionAlertRef.current === "warning"
+              ? "rgba(245, 158, 11, 0.3)"
+              : "rgba(245, 158, 11, 0.12)";
+          ctx.fill();
+
+          ctx.strokeStyle = "#f59e0b";
+          ctx.lineWidth = 2.5;
+          ctx.setLineDash([8, 6]); // Dashed outer boundary
+          ctx.stroke();
+          ctx.restore();
+
+          // Buffer boundary badge tag
+          ctx.font = "bold 11px sans-serif";
+          ctx.fillStyle = "#f59e0b";
+          ctx.fillText(
+            `+${bufferDistance}m Outer Boundary Offset`,
+            bPts[0].x * w + 8,
+            bPts[0].y * h - 8,
+          );
+        }
+
+        // --- B. Draw Main Land Boundary Polygon (Solid Main Line) ---
+        ctx.beginPath();
+        ctx.moveTo(pts[0].x * w, pts[0].y * h);
+        for (let i = 1; i < pts.length; i++) {
+          ctx.lineTo(pts[i].x * w, pts[i].y * h);
+        }
+
+        if (pts.length >= 3) {
+          ctx.closePath();
+          ctx.fillStyle =
+            intrusionAlertRef.current === "critical" ? "rgba(239, 68, 68, 0.4)" : `${curColor}33`;
+          ctx.fill();
+        }
+
+        ctx.strokeStyle = intrusionAlertRef.current === "critical" ? "#ef4444" : curColor;
+        ctx.lineWidth = 3.5;
+        ctx.setLineDash([]); // Solid line for primary land boundary
+        ctx.stroke();
+
+        // Main Land Boundary Vertex Handles
+        pts.forEach((pt, idx) => {
+          const px = pt.x * w;
+          const py = pt.y * h;
+          const isHovered = hoveredIdxRef.current === idx;
+          const isDragged = draggedIdxRef.current === idx;
+
+          ctx.beginPath();
+          ctx.arc(px, py, isDragged || isHovered ? 10 : 7, 0, Math.PI * 2);
+          ctx.fillStyle = isDragged ? "#f59e0b" : isHovered ? "#3b82f6" : "#ffffff";
+          ctx.fill();
+          ctx.strokeStyle = curColor;
+          ctx.lineWidth = 2.5;
+          ctx.stroke();
+
+          ctx.font = "bold 11px sans-serif";
+          ctx.fillStyle = "#ffffff";
+          ctx.fillText(`P${idx + 1}`, px + 10, py - 6);
+        });
+      }
+
+      animFrameIdRef.current = requestAnimationFrame(renderOverlay);
+    };
+
+    animFrameIdRef.current = requestAnimationFrame(renderOverlay);
+    return () => {
+      if (animFrameIdRef.current) cancelAnimationFrame(animFrameIdRef.current);
+    };
+  }, [cameraActive]);
+
+  // Click & Drag Handlers
+  const getCanvasCoords = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    const canvas = canvasRef.current;
+    if (!canvas) return { x: 0, y: 0 };
+    const rect = canvas.getBoundingClientRect();
+    const clientX = e.clientX - rect.left;
+    const clientY = e.clientY - rect.top;
+    return {
+      x: rect.width > 0 ? Math.max(0, Math.min(1, clientX / rect.width)) : 0,
+      y: rect.height > 0 ? Math.max(0, Math.min(1, clientY / rect.height)) : 0,
+    };
+  };
+
+  const handleCanvasMouseDown = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    const coords = getCanvasCoords(e);
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+
+    const rect = canvas.getBoundingClientRect();
+    const threshold = rect.width > 0 ? 25 / rect.width : 0.04;
+
+    const clickedIdx = points.findIndex(
+      (p) => Math.hypot(p.x - coords.x, p.y - coords.y) <= threshold,
+    );
+
+    if (clickedIdx !== -1) {
+      setDraggedIdx(clickedIdx);
+      draggedIdxRef.current = clickedIdx;
+    } else {
+      setPoints((prev) => [...prev, coords]);
+    }
+  };
+
+  const handleCanvasMouseMove = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    const coords = getCanvasCoords(e);
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+
+    if (draggedIdx !== null) {
+      setPoints((prev) => {
+        const next = [...prev];
+        next[draggedIdx] = coords;
+        return next;
+      });
+    } else {
+      const rect = canvas.getBoundingClientRect();
+      const threshold = rect.width > 0 ? 25 / rect.width : 0.04;
+
+      const hover = points.findIndex(
+        (p) => Math.hypot(p.x - coords.x, p.y - coords.y) <= threshold,
+      );
+      setHoveredIdx(hover !== -1 ? hover : null);
+      hoveredIdxRef.current = hover !== -1 ? hover : null;
+    }
+  };
+
+  const handleCanvasMouseUp = () => {
+    setDraggedIdx(null);
+    draggedIdxRef.current = null;
+  };
+
+  const applyPreset = (preset: "box" | "center" | "trapezoid") => {
+    if (preset === "box") {
+      setPoints([
+        { x: 0.1, y: 0.1 },
+        { x: 0.9, y: 0.1 },
+        { x: 0.9, y: 0.9 },
+        { x: 0.1, y: 0.9 },
+      ]);
+    } else if (preset === "center") {
+      setPoints([
+        { x: 0.25, y: 0.25 },
+        { x: 0.75, y: 0.25 },
+        { x: 0.75, y: 0.75 },
+        { x: 0.25, y: 0.75 },
+      ]);
+    } else if (preset === "trapezoid") {
+      setPoints([
+        { x: 0.3, y: 0.2 },
+        { x: 0.7, y: 0.2 },
+        { x: 0.9, y: 0.85 },
+        { x: 0.1, y: 0.85 },
+      ]);
+    }
+  };
+
+  const clearPoints = () => setPoints([]);
+  const removePoint = (idx: number) => setPoints((prev) => prev.filter((_, i) => i !== idx));
+
+  const handleSave = () => {
+    if (points.length < 3) {
+      alert("Please define at least 3 points to form a closed land boundary.");
+      return;
+    }
+    const zone: Zone = {
+      id: initialZone?.id || `z_${Date.now()}`,
+      name: name || "Camera Boundary Zone",
+      type,
+      status: intrusionAlert === "critical" ? "alert" : initialZone?.status || "normal",
+      sensorIds: initialZone?.sensorIds?.length ? initialZone.sensorIds : ["DEFAULT_CAM_0"],
+      polygonPoints: points,
+      bufferPolygonPoints: bufferPoints,
+      bufferDistanceMeters: bufferDistance,
+      enableBufferZone: enableBuffer,
+      color,
+      sensitivity,
+      cameraSource: "Default Camera (Device 0)",
+    };
+    onSave(zone);
+  };
+
+  return (
+    <div className="flex flex-col gap-4 rounded-xl border bg-card p-4 shadow-lg sm:p-6">
+      {/* Header Banner */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-4">
+        <div>
+          <h2 className="flex items-center gap-2 text-lg font-bold text-foreground">
+            <Camera className="h-5 w-5 text-brand-500" /> Default Camera Dual-Boundary Setup
+          </h2>
+          <p className="text-xs text-muted-foreground">
+            Draw your land boundary. The system automatically calculates a 20-meter outer perimeter
+            boundary offset around your land.
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/10 px-3 py-1 text-xs font-semibold text-emerald-600 dark:text-emerald-400">
+            <Compass className="h-3.5 w-3.5" /> Auto 20m Offset Generator Active
+          </span>
+        </div>
+      </div>
+
+      {/* Main Studio Grid */}
+      <div className="grid gap-6 lg:grid-cols-12">
+        {/* Left Video Viewport Container */}
+        <div className="flex flex-col gap-3 lg:col-span-8">
+          <div className="relative aspect-video w-full overflow-hidden rounded-lg border bg-black shadow-inner">
+            <video
+              ref={videoRef}
+              playsInline
+              muted
+              autoPlay
+              className="h-full w-full object-contain"
+            />
+
+            <canvas
+              ref={canvasRef}
+              onMouseDown={handleCanvasMouseDown}
+              onMouseMove={handleCanvasMouseMove}
+              onMouseUp={handleCanvasMouseUp}
+              className="absolute inset-0 h-full w-full cursor-crosshair touch-none object-contain"
+            />
+
+            {/* Badges */}
+            <div className="absolute left-3 top-3 flex flex-wrap gap-2 pointer-events-none">
+              <span className="inline-flex items-center gap-1.5 rounded-md bg-black/75 px-2.5 py-1 text-xs font-medium text-white backdrop-blur">
+                <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
+                Default Camera (Device 0)
+              </span>
+
+              {enableBuffer && (
+                <span className="inline-flex items-center gap-1.5 rounded-md bg-amber-500/90 px-2.5 py-1 text-xs font-bold text-white shadow-md backdrop-blur">
+                  <Maximize className="h-3.5 w-3.5" /> Auto {bufferDistance}m Outer Boundary Offset
+                </span>
+              )}
+
+              {intrusionAlert === "critical" && (
+                <span className="inline-flex items-center gap-1.5 rounded-md bg-red-600 px-2.5 py-1 text-xs font-bold text-white shadow-lg animate-bounce">
+                  <ShieldAlert className="h-3.5 w-3.5" /> CRITICAL: PRIMARY LAND INTRUSION
+                </span>
+              )}
+              {intrusionAlert === "warning" && (
+                <span className="inline-flex items-center gap-1.5 rounded-md bg-amber-600 px-2.5 py-1 text-xs font-bold text-white shadow-lg animate-bounce">
+                  <ShieldAlert className="h-3.5 w-3.5" /> WARNING: 20M BUFFER ZONE DETECTED
+                </span>
+              )}
+            </div>
+
+            {/* Mode Switcher */}
+            <div className="absolute bottom-3 left-3 right-3 flex items-center justify-between rounded-lg bg-black/85 p-2 backdrop-blur">
+              <div className="flex items-center gap-1">
+                <Button
+                  size="sm"
+                  variant={viewMode === "feed" ? "default" : "ghost"}
+                  onClick={() => setViewMode("feed")}
+                  className="h-7 text-xs"
+                >
+                  <Eye className="mr-1 h-3.5 w-3.5" /> Dual Boundaries
+                </Button>
+                <Button
+                  size="sm"
+                  variant={viewMode === "mask" ? "default" : "ghost"}
+                  onClick={() => setViewMode("mask")}
+                  className="h-7 text-xs"
+                >
+                  <Layers className="mr-1 h-3.5 w-3.5" /> Binary Mask Mode
+                </Button>
+                <Button
+                  size="sm"
+                  variant={viewMode === "motion" ? "default" : "ghost"}
+                  onClick={() => setViewMode("motion")}
+                  className="h-7 text-xs"
+                >
+                  <Activity className="mr-1 h-3.5 w-3.5" /> Motion Monitor
+                </Button>
+              </div>
+
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={clearPoints}
+                className="h-7 border-zinc-700 bg-zinc-900 text-xs text-zinc-300 hover:bg-zinc-800"
+              >
+                <RotateCcw className="mr-1 h-3 w-3" /> Clear Land Points
+              </Button>
+            </div>
+
+            {cameraError && (
+              <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-zinc-950/90 p-6 text-center text-white z-20">
+                <VideoOff className="h-10 w-10 text-red-500" />
+                <p className="max-w-md text-sm font-medium">{cameraError}</p>
+                <Button onClick={startCamera} size="sm" className="bg-brand-600 hover:bg-brand-500">
+                  Retry Camera Stream
+                </Button>
+              </div>
+            )}
+          </div>
+
+          {/* Presets Toolbar */}
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/40 p-3">
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-semibold text-muted-foreground">Presets:</span>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => applyPreset("center")}
+                className="h-7 text-xs"
+              >
+                Center Field
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => applyPreset("trapezoid")}
+                className="h-7 text-xs"
+              >
+                Trapezoid Land
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => applyPreset("box")}
+                className="h-7 text-xs"
+              >
+                Full Field
+              </Button>
+            </div>
+            <span className="text-xs font-medium text-muted-foreground">
+              {points.length} Land Vertices {points.length < 3 ? "(Min 3 required)" : ""}
+            </span>
+          </div>
+        </div>
+
+        {/* Right Form Controls */}
+        <div className="flex flex-col justify-between gap-4 lg:col-span-4">
+          <div className="flex flex-col gap-4">
+            <div>
+              <Label htmlFor="zname">Zone Name</Label>
+              <Input
+                id="zname"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="e.g. North Paddy Field & Perimeter"
+                className="mt-1"
+              />
+            </div>
+
+            <div>
+              <Label>Zone Type</Label>
+              <Select value={type} onValueChange={(v) => setType(v as Zone["type"])}>
+                <SelectTrigger className="mt-1">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="boundary">Boundary / Perimeter</SelectItem>
+                  <SelectItem value="crop">Crop Protection Area</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
+            {/* 20-Meter Auto Boundary Offset Generator Control */}
+            <div className="rounded-lg border bg-brand-500/10 border-brand-500/20 p-3.5">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-foreground flex items-center gap-1.5">
+                  <Compass className="h-4 w-4 text-brand-600 dark:text-brand-400" /> Auto 20m Outer
+                  Boundary
+                </span>
+                <Switch checked={enableBuffer} onCheckedChange={setEnableBuffer} />
+              </div>
+
+              {enableBuffer && (
+                <div className="mt-3 flex flex-col gap-2">
+                  <div className="flex items-center justify-between text-xs font-medium text-muted-foreground">
+                    <span>Outer Perimeter Distance:</span>
+                    <span className="font-bold text-foreground">{bufferDistance} Meters</span>
+                  </div>
+                  <Slider
+                    value={[bufferDistance]}
+                    onValueChange={([val]) => setBufferDistance(val)}
+                    min={5}
+                    max={50}
+                    step={5}
+                  />
+                  <p className="text-[11px] text-muted-foreground">
+                    Automatically expands an outer warning boundary {bufferDistance}m away on all
+                    sides around your land polygon.
+                  </p>
+                </div>
+              )}
+            </div>
+
+            <div>
+              <Label htmlFor="zcolor">Land Boundary Color</Label>
+              <div className="mt-1 flex items-center gap-2">
+                <input
+                  type="color"
+                  id="zcolor"
+                  value={color}
+                  onChange={(e) => setColor(e.target.value)}
+                  className="h-9 w-12 cursor-pointer rounded border p-1"
+                />
+                <span className="text-xs font-mono text-muted-foreground">{color}</span>
+              </div>
+            </div>
+
+            <div className="rounded-lg border bg-muted/30 p-3">
+              <div className="flex items-center justify-between text-xs font-semibold">
+                <span className="flex items-center gap-1">
+                  <Sliders className="h-3.5 w-3.5 text-brand-500" /> Detection Sensitivity
+                </span>
+                <span>{sensitivity}%</span>
+              </div>
+              <Slider
+                value={[sensitivity]}
+                onValueChange={([val]) => setSensitivity(val)}
+                min={10}
+                max={90}
+                step={5}
+                className="mt-3"
+              />
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <Label className="text-xs">Land Boundary Vertices</Label>
+              <div className="max-h-32 overflow-y-auto rounded-md border bg-background p-2">
+                {points.map((pt, idx) => (
+                  <div
+                    key={idx}
+                    className="flex items-center justify-between py-1 text-xs text-muted-foreground border-b last:border-0"
+                  >
+                    <span>
+                      P{idx + 1}: X: {Math.round(pt.x * 100)}%, Y: {Math.round(pt.y * 100)}%
+                    </span>
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      onClick={() => removePoint(idx)}
+                      className="h-5 w-5 text-status-critical"
+                    >
+                      <Trash2 className="h-3 w-3" />
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex gap-2 border-t pt-4">
+            <Button variant="outline" onClick={onCancel} className="flex-1">
+              Cancel
+            </Button>
+            <Button
+              onClick={handleSave}
+              className="flex-1 bg-brand-700 hover:bg-brand-500"
+              disabled={points.length < 3}
+            >
+              <Check className="mr-1 h-4 w-4" /> Save Zone
+            </Button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

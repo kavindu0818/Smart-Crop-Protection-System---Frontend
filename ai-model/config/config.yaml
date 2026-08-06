@@ -1,0 +1,35 @@
+# config.yaml - Project configuration
+
+# General settings
+image_size: [224, 224]  # Width, Height
+batch_size: 32
+epochs: 50
+learning_rate: 0.001
+patience: 5  # EarlyStopping patience
+reduce_lr_patience: 3
+reduce_lr_factor: 0.5
+
+# Paths (relative to project root)
+paths:
+  dataset_dir: "../dataset"  # Adjust if dataset location differs
+  output_dir: "outputs"
+  logs_dir: "logs"
+  checkpoints_dir: "checkpoints"
+
+# Classes (will be inferred from dataset but can be overridden)
+classes:
+  - Elephant
+  - Deer
+  - Bird
+  - Wild Boar
+  - Monkey
+  - Cow
+
+# Augmentation parameters
+augmentation:
+  rotation_range: 20
+  zoom_range: 0.2
+  width_shift_range: 0.1
+  height_shift_range: 0.1
+  horizontal_flip: true
+  brightness_range: [0.8, 1.2]
