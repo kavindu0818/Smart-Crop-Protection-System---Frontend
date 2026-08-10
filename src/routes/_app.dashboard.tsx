@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useMemo } from "react";
+import { useMemo, useState, useEffect } from "react";
 import {
   ResponsiveContainer,
   BarChart,
@@ -10,18 +10,21 @@ import {
   CartesianGrid,
   Legend,
 } from "recharts";
-import { AlertOctagon, MapPin, Activity, ShieldAlert } from "lucide-react";
+import { AlertOctagon, MapPin, Activity, ShieldAlert, RefreshCw } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { SeverityBadge } from "@/components/severity-badge";
 import {
-  detections,
   zones,
   animalLabel,
   severityFor,
   zoneById,
   type AnimalClass,
 } from "@/lib/mock-data";
-import { useState } from "react";
+import {
+  fetchAllDetections,
+  subscribeToWebSocketDetections,
+  type Detection,
+} from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_app/dashboard")({
@@ -38,6 +41,32 @@ export const Route = createFileRoute("/_app/dashboard")({
 
 function Dashboard() {
   const [period, setPeriod] = useState<7 | 30 | 90>(30);
+  const [detections, setDetections] = useState<Detection[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  // Load detections from Spring Boot Backend REST API & subscribe to WebSocket
+  useEffect(() => {
+    let isMounted = true;
+    setLoading(true);
+
+    fetchAllDetections().then((data) => {
+      if (isMounted) {
+        setDetections(data);
+        setLoading(false);
+      }
+    });
+
+    const unsubscribe = subscribeToWebSocketDetections((newDet) => {
+      if (isMounted) {
+        setDetections((prev) => [newDet, ...prev.filter((d) => d.id !== newDet.id)]);
+      }
+    });
+
+    return () => {
+      isMounted = false;
+      unsubscribe();
+    };
+  }, []);
 
   const stats = useMemo(() => {
     const now = Date.now();
@@ -46,7 +75,7 @@ function Dashboard() {
     ).length;
     const alertZones = zones.filter((z) => z.status === "alert").length;
     return { totalZones: zones.length, alertZones, last24h, total: detections.length };
-  }, []);
+  }, [detections]);
 
   const chartData = useMemo(() => {
     const now = Date.now();
@@ -63,15 +92,16 @@ function Dashboard() {
       }
     });
     return Object.values(buckets);
-  }, [period]);
+  }, [period, detections]);
 
-  const animalClasses: AnimalClass[] = ["elephant", "wild_boar", "deer", "monkey", "bird"];
+  const animalClasses: AnimalClass[] = ["elephant", "wild_boar", "deer", "monkey", "bird", "cow"];
   const colors: Record<string, string> = {
     elephant: "#C0392B",
     wild_boar: "#D97706",
     deer: "#14532D",
     monkey: "#2F7D4F",
     bird: "#2563EB",
+    cow: "#16A34A",
   };
 
   const recent = detections.slice(0, 12);
@@ -95,7 +125,7 @@ function Dashboard() {
           <div className="mb-4 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
             <div className="min-w-0">
               <h2 className="truncate text-sm font-semibold text-foreground">Detection Trend</h2>
-              <p className="truncate text-xs text-muted-foreground">By animal class</p>
+              <p className="truncate text-xs text-muted-foreground">By animal class (Live from backend)</p>
             </div>
             <div className="flex shrink-0 rounded-md border border-border bg-muted p-0.5">
               {[7, 30, 90].map((p) => (
@@ -115,46 +145,67 @@ function Dashboard() {
             </div>
           </div>
           <div className="h-72">
-            <ResponsiveContainer>
-              <BarChart data={chartData} margin={{ top: 10, right: 10, bottom: 0, left: -20 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#E8F1EB" />
-                <XAxis dataKey="day" tick={{ fontSize: 11, fill: "#5C6E63" }} />
-                <YAxis tick={{ fontSize: 11, fill: "#5C6E63" }} />
-                <Tooltip />
-                <Legend wrapperStyle={{ fontSize: 12 }} />
-                {animalClasses.map((a) => (
-                  <Bar key={a} dataKey={a} stackId="s" fill={colors[a]} name={animalLabel[a]} />
-                ))}
-              </BarChart>
-            </ResponsiveContainer>
+            {loading ? (
+              <div className="flex h-full items-center justify-center text-sm text-muted-foreground">
+                <RefreshCw className="mr-2 h-4 w-4 animate-spin" /> Loading data...
+              </div>
+            ) : detections.length === 0 ? (
+              <div className="flex h-full items-center justify-center text-sm text-muted-foreground">
+                No detections recorded in backend yet.
+              </div>
+            ) : (
+              <ResponsiveContainer>
+                <BarChart data={chartData} margin={{ top: 10, right: 10, bottom: 0, left: -20 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#E8F1EB" />
+                  <XAxis dataKey="day" tick={{ fontSize: 11, fill: "#5C6E63" }} />
+                  <YAxis tick={{ fontSize: 11, fill: "#5C6E63" }} />
+                  <Tooltip />
+                  <Legend wrapperStyle={{ fontSize: 12 }} />
+                  {animalClasses.map((a) => (
+                    <Bar key={a} dataKey={a} stackId="s" fill={colors[a]} name={animalLabel[a] || a} />
+                  ))}
+                </BarChart>
+              </ResponsiveContainer>
+            )}
           </div>
         </Card>
 
         <Card className="flex max-h-[420px] flex-col p-4">
           <h2 className="text-sm font-semibold text-foreground">Live Alert Feed</h2>
-          <p className="mb-3 text-xs text-muted-foreground">Latest detections</p>
+          <p className="mb-3 text-xs text-muted-foreground">Latest backend detections</p>
           <div className="-mx-2 flex-1 overflow-y-auto">
-            <ul className="flex flex-col gap-2 px-2">
-              {recent.map((d) => {
-                const zone = zoneById(d.zoneId);
-                const sev = severityFor(d.animalClass);
-                return (
-                  <li key={d.id} className="rounded-md border border-border bg-white p-2.5">
-                    <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2">
-                      <div className="min-w-0">
-                        <div className="truncate text-sm font-medium text-foreground">
-                          {animalLabel[d.animalClass]}
+            {loading ? (
+              <div className="flex h-32 items-center justify-center text-sm text-muted-foreground">
+                <RefreshCw className="mr-2 h-4 w-4 animate-spin" /> Loading alerts...
+              </div>
+            ) : recent.length === 0 ? (
+              <div className="flex h-32 items-center justify-center text-xs text-muted-foreground">
+                No detections recorded yet.
+              </div>
+            ) : (
+              <ul className="flex flex-col gap-2 px-2">
+                {recent.map((d) => {
+                  const zone = zoneById(d.zoneId);
+                  const displayZoneName = d.zoneName || zone?.name || d.zoneId;
+                  const sev = severityFor(d.animalClass);
+                  return (
+                    <li key={d.id} className="rounded-md border border-border bg-white p-2.5">
+                      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2">
+                        <div className="min-w-0">
+                          <div className="truncate text-sm font-medium text-foreground">
+                            {d.animalName || animalLabel[d.animalClass] || d.animalClass}
+                          </div>
+                          <div className="truncate text-xs text-muted-foreground">
+                            {displayZoneName} · {new Date(d.timestamp).toLocaleString()}
+                          </div>
                         </div>
-                        <div className="truncate text-xs text-muted-foreground">
-                          {zone?.name} · {new Date(d.timestamp).toLocaleString()}
-                        </div>
+                        <SeverityBadge severity={sev} />
                       </div>
-                      <SeverityBadge severity={sev} />
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
           </div>
         </Card>
       </div>

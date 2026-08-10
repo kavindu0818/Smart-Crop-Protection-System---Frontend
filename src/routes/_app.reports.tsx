@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useMemo, useState } from "react";
+import { useMemo, useState, useEffect } from "react";
 import {
   ResponsiveContainer,
   LineChart,
@@ -9,7 +9,7 @@ import {
   Tooltip,
   CartesianGrid,
 } from "recharts";
-import { Download, FileText } from "lucide-react";
+import { Download, FileText, RefreshCw } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -21,7 +21,12 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { animalLabel, detections, zones } from "@/lib/mock-data";
+import { animalLabel, zones } from "@/lib/mock-data";
+import {
+  fetchAllDetections,
+  subscribeToWebSocketDetections,
+  type Detection,
+} from "@/lib/api";
 import { toast } from "sonner";
 
 export const Route = createFileRoute("/_app/reports")({
@@ -37,9 +42,43 @@ export const Route = createFileRoute("/_app/reports")({
 });
 
 function ReportsPage() {
+  const [detections, setDetections] = useState<Detection[]>([]);
+  const [loading, setLoading] = useState(true);
   const [zoneId, setZoneId] = useState<string>("all");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
+
+  // Load from backend on mount + real-time WebSocket updates
+  useEffect(() => {
+    let isMounted = true;
+    setLoading(true);
+
+    fetchAllDetections().then((data) => {
+      if (isMounted) {
+        setDetections(data);
+        setLoading(false);
+      }
+    });
+
+    const unsubscribe = subscribeToWebSocketDetections((newDet) => {
+      if (isMounted) {
+        setDetections((prev) => [newDet, ...prev.filter((d) => d.id !== newDet.id)]);
+      }
+    });
+
+    return () => {
+      isMounted = false;
+      unsubscribe();
+    };
+  }, []);
+
+  // Unique zones from detections + static zones
+  const reportZones = useMemo(() => {
+    const seen = new Map<string, string>();
+    detections.forEach((d) => seen.set(d.zoneId, d.zoneName || d.zoneId));
+    zones.forEach((z) => seen.set(z.id, z.name));
+    return Array.from(seen.entries()).map(([id, name]) => ({ id, name }));
+  }, [detections]);
 
   const filtered = useMemo(() => {
     return detections.filter((d) => {
@@ -48,17 +87,17 @@ function ReportsPage() {
       if (to && new Date(d.timestamp) > new Date(to + "T23:59:59")) return false;
       return true;
     });
-  }, [zoneId, from, to]);
+  }, [detections, zoneId, from, to]);
 
   const byAnimal = useMemo(() => {
     const map: Record<string, number> = {};
     filtered.forEach((d) => {
-      map[d.animalClass] = (map[d.animalClass] || 0) + 1;
+      const label = d.animalName || animalLabel[d.animalClass] || d.animalClass;
+      map[label] = (map[label] || 0) + 1;
     });
-    return Object.entries(map).map(([k, v]) => ({
-      animal: animalLabel[k as keyof typeof animalLabel],
-      count: v,
-    }));
+    return Object.entries(map)
+      .sort((a, b) => b[1] - a[1])
+      .map(([animal, count]) => ({ animal, count }));
   }, [filtered]);
 
   const trend = useMemo(() => {
@@ -84,7 +123,7 @@ function ReportsPage() {
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">All zones</SelectItem>
-                {zones.map((z) => (
+                {reportZones.map((z) => (
                   <SelectItem key={z.id} value={z.id}>
                     {z.name}
                   </SelectItem>
@@ -130,50 +169,66 @@ function ReportsPage() {
         </div>
       </Card>
 
-      <div className="grid gap-4 lg:grid-cols-3">
-        <Card className="p-4">
-          <h3 className="text-sm font-semibold text-foreground">Total detections</h3>
-          <div className="mt-2 text-4xl font-bold text-brand-700">{filtered.length}</div>
-          <p className="mt-1 text-xs text-muted-foreground">Within selected range</p>
+      {loading ? (
+        <Card className="flex h-40 items-center justify-center text-sm text-muted-foreground">
+          <RefreshCw className="mr-2 h-4 w-4 animate-spin" /> Loading report data from backend…
         </Card>
-        <Card className="p-4 lg:col-span-2">
-          <h3 className="mb-2 text-sm font-semibold text-foreground">By animal class</h3>
-          <div className="flex flex-wrap gap-2">
-            {byAnimal.map((b) => (
-              <span
-                key={b.animal}
-                className="rounded-md bg-brand-200 px-3 py-1 text-sm font-medium text-brand-900"
-              >
-                {b.animal}: {b.count}
-              </span>
-            ))}
-            {byAnimal.length === 0 && (
-              <span className="text-sm text-muted-foreground">No data</span>
-            )}
+      ) : (
+        <>
+          <div className="grid gap-4 lg:grid-cols-3">
+            <Card className="p-4">
+              <h3 className="text-sm font-semibold text-foreground">Total detections</h3>
+              <div className="mt-2 text-4xl font-bold text-brand-700">{filtered.length}</div>
+              <p className="mt-1 text-xs text-muted-foreground">Within selected range</p>
+            </Card>
+            <Card className="p-4 lg:col-span-2">
+              <h3 className="mb-2 text-sm font-semibold text-foreground">By animal class</h3>
+              <div className="flex flex-wrap gap-2">
+                {byAnimal.map((b) => (
+                  <span
+                    key={b.animal}
+                    className="rounded-md bg-brand-200 px-3 py-1 text-sm font-medium text-brand-900"
+                  >
+                    {b.animal}: {b.count}
+                  </span>
+                ))}
+                {byAnimal.length === 0 && (
+                  <span className="text-sm text-muted-foreground">
+                    No backend data in selected range.
+                  </span>
+                )}
+              </div>
+            </Card>
           </div>
-        </Card>
-      </div>
 
-      <Card className="p-4">
-        <h3 className="mb-3 text-sm font-semibold text-foreground">Trend</h3>
-        <div className="h-64">
-          <ResponsiveContainer>
-            <LineChart data={trend} margin={{ top: 10, right: 10, bottom: 0, left: -20 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#E8F1EB" />
-              <XAxis dataKey="day" tick={{ fontSize: 11, fill: "#5C6E63" }} />
-              <YAxis tick={{ fontSize: 11, fill: "#5C6E63" }} />
-              <Tooltip />
-              <Line
-                type="monotone"
-                dataKey="count"
-                stroke="#14532D"
-                strokeWidth={2}
-                dot={{ r: 3 }}
-              />
-            </LineChart>
-          </ResponsiveContainer>
-        </div>
-      </Card>
+          <Card className="p-4">
+            <h3 className="mb-3 text-sm font-semibold text-foreground">Trend</h3>
+            <div className="h-64">
+              {trend.length === 0 ? (
+                <div className="flex h-full items-center justify-center text-xs text-muted-foreground">
+                  No trend data to display.
+                </div>
+              ) : (
+                <ResponsiveContainer>
+                  <LineChart data={trend} margin={{ top: 10, right: 10, bottom: 0, left: -20 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#E8F1EB" />
+                    <XAxis dataKey="day" tick={{ fontSize: 11, fill: "#5C6E63" }} />
+                    <YAxis tick={{ fontSize: 11, fill: "#5C6E63" }} />
+                    <Tooltip />
+                    <Line
+                      type="monotone"
+                      dataKey="count"
+                      stroke="#14532D"
+                      strokeWidth={2}
+                      dot={{ r: 3 }}
+                    />
+                  </LineChart>
+                </ResponsiveContainer>
+              )}
+            </div>
+          </Card>
+        </>
+      )}
     </div>
   );
 }

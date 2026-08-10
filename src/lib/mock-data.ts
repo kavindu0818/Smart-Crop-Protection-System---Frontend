@@ -218,25 +218,7 @@ const IMAGE_URLS: Record<AnimalClass, string> = {
   human: "https://images.unsplash.com/photo-1531123897727-8f129e1688ce?w=800",
 };
 
-export const detections: Detection[] = Array.from({ length: 42 }, (_, i) => {
-  const animalClass = animalPool[Math.floor(rand() * animalPool.length)];
-  const zone = zones[Math.floor(rand() * zones.length)];
-  const daysAgo = Math.floor(rand() * 30);
-  const hours = Math.floor(rand() * 24);
-  const mins = Math.floor(rand() * 60);
-  const ts = new Date();
-  ts.setDate(ts.getDate() - daysAgo);
-  ts.setHours(hours, mins, 0, 0);
-  return {
-    id: `d${i + 1}`,
-    zoneId: zone.id,
-    animalClass,
-    confidence: Math.round((0.65 + rand() * 0.34) * 100) / 100,
-    imageUrl: IMAGE_URLS[animalClass],
-    deterrentActivated: severityFor(animalClass) !== "info" && rand() > 0.3,
-    timestamp: ts.toISOString(),
-  };
-}).sort((a, b) => (a.timestamp < b.timestamp ? 1 : -1));
+export const detections: Detection[] = [];
 
 export const users: User[] = [
   {
