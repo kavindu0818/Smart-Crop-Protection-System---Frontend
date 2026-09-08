@@ -1,27 +1,32 @@
 import { createFileRoute, Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect } from "react";
 import { Menu, VolumeX, BellRing } from "lucide-react";
 import { SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
-import { AppSidebar } from "@/components/app-sidebar";
-import { useAuthUser } from "@/lib/auth-store";
-import { AlertBanner } from "@/components/alert-banner";
+import { AppSidebar } from "@/components/layout/AppSidebar";
+import { AlertBanner } from "@/components/alerts/AlertBanner";
 import { subscribeToWebSocketDetections } from "@/lib/api";
-import { alarmStore } from "@/lib/alarm-store";
+import {
+  useAppSelector,
+  useAppDispatch,
+  selectCurrentUser,
+  selectIsAlarmPlaying,
+  selectAlarmSettings,
+  addAlert,
+  startContinuousAlarm,
+  stopContinuousAlarm,
+} from "@/store";
 
 export const Route = createFileRoute("/_app")({
   component: AppLayout,
 });
 
 function AppLayout() {
-  const user = useAuthUser();
+  const user = useAppSelector(selectCurrentUser);
+  const isAlarmPlaying = useAppSelector(selectIsAlarmPlaying);
+  const alarmSettings = useAppSelector(selectAlarmSettings);
+  const dispatch = useAppDispatch();
   const navigate = useNavigate();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
-
-  const isAlarmPlaying = useSyncExternalStore(
-    alarmStore.subscribe.bind(alarmStore),
-    () => alarmStore.isAlarmPlaying(),
-    () => false
-  );
 
   useEffect(() => {
     if (!user) navigate({ to: "/login" });
@@ -29,17 +34,15 @@ function AppLayout() {
 
   // Global WebSocket subscription: runs for the entire lifetime of the app layout.
   // When a new detection arrives from the backend:
-  //   1. Add it to the alarm store (5-min TTL, persisted in sessionStorage).
+  //   1. Add it to the alarm slice (5-min TTL, persisted in sessionStorage).
   //   2. Start continuous 5-minute alarm sound loop (if enabled).
   useEffect(() => {
     const unsubscribe = subscribeToWebSocketDetections((detection) => {
-      const isNew = alarmStore.addAlert(detection);
-      if (isNew) {
-        alarmStore.startAlarm();
-      }
+      dispatch(addAlert(detection));
+      startContinuousAlarm(dispatch, alarmSettings);
     });
     return () => unsubscribe();
-  }, []);
+  }, [dispatch, alarmSettings]);
 
   const title = titleFor(pathname);
 
@@ -56,7 +59,7 @@ function AppLayout() {
             <div className="ml-auto flex items-center gap-2">
               {isAlarmPlaying && (
                 <button
-                  onClick={() => alarmStore.stopAlarm()}
+                  onClick={() => stopContinuousAlarm(dispatch)}
                   className="inline-flex items-center gap-1.5 rounded-full bg-red-600 px-3 py-1 text-xs font-semibold text-white shadow-md hover:bg-red-700 animate-pulse transition-all"
                   aria-label="Silence alarm sound"
                 >
@@ -92,6 +95,7 @@ function titleFor(pathname: string) {
   if (pathname.startsWith("/monitoring")) return "Live Monitoring";
   if (pathname.startsWith("/history")) return "Alert History";
   if (pathname.startsWith("/zones")) return "Zone Management";
+  if (pathname.startsWith("/cameras")) return "Camera Management";
   if (pathname.startsWith("/reports")) return "Reports";
   if (pathname.startsWith("/settings")) return "Account Settings";
   if (pathname.startsWith("/admin/users")) return "User Management";

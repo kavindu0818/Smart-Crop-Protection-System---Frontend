@@ -35,6 +35,7 @@ export interface Zone {
   color?: string;
   sensitivity?: number; // 1 to 100 for OpenCV intrusion threshold
   cameraSource?: string;
+  imageUrl?: string; // Background / snapshot image for the zone
 }
 
 export interface Detection {
@@ -348,6 +349,5 @@ export function saveStoredCameras(updatedCameras: CameraDevice[]) {
     console.error("Failed to save cameras to storage:", err);
   }
 }
-
 
 export const zoneById = (id: string) => zones.find((z) => z.id === id);

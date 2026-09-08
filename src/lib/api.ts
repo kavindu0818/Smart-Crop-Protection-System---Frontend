@@ -50,7 +50,10 @@ const DEFAULT_ANIMAL_IMAGES: Record<string, string> = {
 
 export function normalizeAnimalClass(name: string): AnimalClass {
   if (!name) return "wild_boar";
-  const lower = name.trim().toLowerCase().replace(/[\s_-]+/g, "");
+  const lower = name
+    .trim()
+    .toLowerCase()
+    .replace(/[\s_-]+/g, "");
   if (lower.includes("elephant")) return "elephant";
   if (lower.includes("deer")) return "deer";
   if (lower.includes("cow") || lower.includes("cattle")) return "cow";
@@ -177,7 +180,10 @@ export function subscribeToWebSocketDetections(
         try {
           const bodyIndex = msg.indexOf("\n\n");
           if (bodyIndex !== -1) {
-            const bodyStr = msg.substring(bodyIndex + 2).replace(/\0+$/, "").trim();
+            const bodyStr = msg
+              .substring(bodyIndex + 2)
+              .replace(/\0+$/, "")
+              .trim();
             if (bodyStr) {
               const dto: BackendDetectionDTO = JSON.parse(bodyStr);
               const detection = mapBackendDetectionToFrontend(dto);
@@ -216,3 +222,60 @@ export function subscribeToWebSocketDetections(
     ws?.close();
   };
 }
+
+// ─── Zone Management Backend API ─────────────────────────────────────────────
+
+import type { Zone } from "./mock-data";
+
+export async function fetchZonesFromBackend(): Promise<Zone[] | null> {
+  try {
+    const res = await fetch("/api/zones");
+    if (!res.ok) {
+      if (res.status === 404) return null;
+      throw new Error(`HTTP ${res.status}`);
+    }
+    const data = await res.json();
+    if (Array.isArray(data)) {
+      return data;
+    }
+    return null;
+  } catch (err) {
+    console.warn("Backend /api/zones unavailable; using local stored zones:", err);
+    return null;
+  }
+}
+
+export async function saveZoneToBackend(zone: Zone): Promise<Zone | null> {
+  try {
+    const res = await fetch("/api/zones", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(zone),
+    });
+    if (!res.ok) {
+      console.warn(`Backend POST /api/zones failed with status ${res.status}`);
+      return null;
+    }
+    const saved: Zone = await res.json();
+    console.info("Zone successfully saved to backend database:", saved);
+    return saved;
+  } catch (err) {
+    console.warn("Failed to reach backend /api/zones; stored locally:", err);
+    return null;
+  }
+}
+
+export async function deleteZoneFromBackend(zoneId: string): Promise<boolean> {
+  try {
+    const res = await fetch(`/api/zones/${encodeURIComponent(zoneId)}`, {
+      method: "DELETE",
+    });
+    return res.ok;
+  } catch (err) {
+    console.warn(`Failed to delete zone ${zoneId} on backend:`, err);
+    return false;
+  }
+}
+
