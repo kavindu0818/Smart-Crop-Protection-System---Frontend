@@ -1,4 +1,4 @@
-import type { Point } from "./mock-data";
+import type { Point } from "./types";
 
 /**
  * Calculates an offset polygon parallel to an input boundary polygon by a specified distance in meters.

@@ -1,14 +1,23 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, useEffect } from "react";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { users as seedUsers, type User } from "@/lib/mock-data";
+import { fetchUsersFromBackend } from "@/lib/api";
+import type { User } from "@/lib/types";
 import { Search, UserX, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
 export function AdminUsersPage() {
   const [q, setQ] = useState("");
-  const [list, setList] = useState<User[]>(seedUsers.filter((u) => u.role === "farmer"));
+  const [list, setList] = useState<User[]>([]);
+
+  useEffect(() => {
+    fetchUsersFromBackend().then((data) => {
+      if (data) {
+        setList(data.filter((u) => u.role === "farmer"));
+      }
+    });
+  }, []);
 
   const filtered = useMemo(
     () =>

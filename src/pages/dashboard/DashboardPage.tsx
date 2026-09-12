@@ -12,23 +12,29 @@ import {
 import { AlertOctagon, MapPin, Activity, ShieldAlert, RefreshCw } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { SeverityBadge } from "@/components/alerts/SeverityBadge";
-import { zones, animalLabel, severityFor, zoneById, type AnimalClass } from "@/lib/mock-data";
-import { fetchAllDetections, subscribeToWebSocketDetections, type Detection } from "@/lib/api";
+import { animalLabel, severityFor } from "@/lib/constants";
+import type { AnimalClass, Zone } from "@/lib/types";
+import { fetchAllDetections, subscribeToWebSocketDetections, fetchZonesFromBackend, type Detection } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 export function DashboardPage() {
   const [period, setPeriod] = useState<7 | 30 | 90>(30);
   const [detections, setDetections] = useState<Detection[]>([]);
+  const [zones, setZones] = useState<Zone[]>([]);
   const [loading, setLoading] = useState(true);
 
-  // Load detections from Spring Boot Backend REST API & subscribe to WebSocket
+  // Load detections and zones from Spring Boot Backend REST API & subscribe to WebSocket
   useEffect(() => {
     let isMounted = true;
     setLoading(true);
 
-    fetchAllDetections().then((data) => {
+    Promise.all([
+      fetchAllDetections(),
+      fetchZonesFromBackend()
+    ]).then(([detData, zonesData]) => {
       if (isMounted) {
-        setDetections(data);
+        setDetections(detData);
+        setZones(zonesData || []);
         setLoading(false);
       }
     });
@@ -52,7 +58,7 @@ export function DashboardPage() {
     ).length;
     const alertZones = zones.filter((z) => z.status === "alert").length;
     return { totalZones: zones.length, alertZones, last24h, total: detections.length };
-  }, [detections]);
+  }, [detections, zones]);
 
   const chartData = useMemo(() => {
     const now = Date.now();
@@ -170,7 +176,7 @@ export function DashboardPage() {
             ) : (
               <ul className="flex flex-col gap-2 px-2">
                 {recent.map((d) => {
-                  const zone = zoneById(d.zoneId);
+                  const zone = zones.find(z => z.id === d.zoneId);
                   const displayZoneName = d.zoneName || zone?.name || d.zoneId;
                   const sev = severityFor(d.animalClass);
                   return (

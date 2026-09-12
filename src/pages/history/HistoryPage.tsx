@@ -13,18 +13,20 @@ import {
 } from "@/components/ui/select";
 import { SeverityBadge } from "@/components/alerts/SeverityBadge";
 import { RefreshCw } from "lucide-react";
-import { animalLabel, zones, zoneById, type AnimalClass } from "@/lib/mock-data";
+import { animalLabel, severityFor } from "@/lib/constants";
 import {
   fetchAllDetections,
   subscribeToWebSocketDetections,
-  severityFor,
+  fetchZonesFromBackend,
   type Detection,
 } from "@/lib/api";
+import type { AnimalClass, Zone } from "@/lib/types";
 
 const PAGE_SIZE = 8;
 
 export function HistoryPage() {
   const [detections, setDetections] = useState<Detection[]>([]);
+  const [zones, setZones] = useState<Zone[]>([]);
   const [loading, setLoading] = useState(true);
 
   const [zone, setZone] = useState<string>("all");
@@ -34,14 +36,18 @@ export function HistoryPage() {
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<Detection | null>(null);
 
-  // Load detections from backend and subscribe to real-time updates
+  // Load detections and zones from backend and subscribe to real-time updates
   useEffect(() => {
     let isMounted = true;
     setLoading(true);
 
-    fetchAllDetections().then((data) => {
+    Promise.all([
+      fetchAllDetections(),
+      fetchZonesFromBackend()
+    ]).then(([detData, zonesData]) => {
       if (isMounted) {
-        setDetections(data);
+        setDetections(detData);
+        setZones(zonesData || []);
         setLoading(false);
       }
     });
@@ -71,13 +77,13 @@ export function HistoryPage() {
   const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const pageItems = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
-  // Unique zones appearing in actual detections + static zones
+  // Unique zones appearing in actual detections + fetched zones
   const detectionZones = useMemo(() => {
     const seen = new Map<string, string>();
     detections.forEach((d) => seen.set(d.zoneId, d.zoneName || d.zoneId));
     zones.forEach((z) => seen.set(z.id, z.name));
     return Array.from(seen.entries()).map(([id, name]) => ({ id, name }));
-  }, [detections]);
+  }, [detections, zones]);
 
   const animalClasses = useMemo(() => {
     const seen = new Set<string>();
@@ -189,7 +195,7 @@ export function HistoryPage() {
                 <tbody>
                   {pageItems.map((d) => {
                     const sev = severityFor(d.animalClass);
-                    const displayZone = d.zoneName || zoneById(d.zoneId)?.name || d.zoneId;
+                    const displayZone = d.zoneName || zones.find(z => z.id === d.zoneId)?.name || d.zoneId;
                     return (
                       <tr key={d.id} className="border-t border-border hover:bg-brand-50">
                         <td className="px-4 py-2.5">{new Date(d.timestamp).toLocaleString()}</td>
@@ -226,7 +232,7 @@ export function HistoryPage() {
             <div className="flex flex-col gap-2 p-3 md:hidden">
               {pageItems.map((d) => {
                 const sev = severityFor(d.animalClass);
-                const displayZone = d.zoneName || zoneById(d.zoneId)?.name || d.zoneId;
+                const displayZone = d.zoneName || zones.find(z => z.id === d.zoneId)?.name || d.zoneId;
                 return (
                   <button
                     key={d.id}
@@ -292,6 +298,12 @@ export function HistoryPage() {
               <img
                 src={selected.imageUrl}
                 alt={selected.animalName || animalLabel[selected.animalClass]}
+                onError={(e) => {
+                  const target = e.currentTarget;
+                  if (selected.animalClass === "elephant") {
+                    target.src = "/images/elephant.jpg";
+                  }
+                }}
                 className="h-56 w-full rounded-md object-cover"
               />
               <div className="grid grid-cols-2 gap-3 text-sm">
@@ -303,7 +315,7 @@ export function HistoryPage() {
                 />
                 <Field
                   label="Zone"
-                  value={selected.zoneName || zoneById(selected.zoneId)?.name || selected.zoneId}
+                  value={selected.zoneName || zones.find(z => z.id === selected.zoneId)?.name || selected.zoneId}
                 />
                 <Field label="Confidence" value={`${(selected.confidence * 100).toFixed(0)}%`} />
                 <Field label="Time" value={new Date(selected.timestamp).toLocaleString()} />

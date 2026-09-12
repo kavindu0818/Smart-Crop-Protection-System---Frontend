@@ -31,6 +31,7 @@ import {
 const farmerItems = [
   { title: "Dashboard", url: "/dashboard", icon: LayoutDashboard },
   { title: "Live Monitoring", url: "/monitoring", icon: Radio },
+  { title: "Live Alerts", url: "/alerts", icon: ShieldCheck },
   { title: "Alert History", url: "/history", icon: History },
   { title: "Camera Management", url: "/cameras", icon: Camera },
   { title: "Zone Management", url: "/zones", icon: Map },

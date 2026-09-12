@@ -1,5 +1,5 @@
 import { cn } from "@/lib/utils";
-import type { Severity } from "@/lib/mock-data";
+import type { Severity } from "@/lib/types";
 
 export interface SeverityBadgeProps {
   severity: Severity;

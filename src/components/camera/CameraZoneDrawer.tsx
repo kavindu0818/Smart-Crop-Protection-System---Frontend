@@ -27,7 +27,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { type Point, type Zone } from "@/lib/mock-data";
+import type { Point, Zone } from "@/lib/types";
 import { generateOffsetPolygon } from "@/lib/polygon-offset";
 
 export interface CameraZoneDrawerProps {

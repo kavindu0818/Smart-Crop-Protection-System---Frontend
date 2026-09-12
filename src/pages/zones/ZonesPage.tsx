@@ -18,7 +18,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { getStoredZones, saveStoredZones, type Zone, type Point } from "@/lib/mock-data";
+import type { Zone, Point } from "@/lib/types";
 import { CameraZoneDrawer } from "@/components/camera/CameraZoneDrawer";
 import {
   fetchZonesFromBackend,
@@ -34,22 +34,16 @@ export function ZonesPage() {
   const [cameraDrawerOpen, setCameraDrawerOpen] = useState(false);
 
   useEffect(() => {
-    // 1. Initial cached zones
-    const local = getStoredZones();
-    setZones(local);
-
-    // 2. Fetch latest saved zones from backend database
+    // Fetch latest saved zones from backend database
     fetchZonesFromBackend().then((backendZones) => {
-      if (backendZones && Array.isArray(backendZones) && backendZones.length > 0) {
+      if (backendZones && Array.isArray(backendZones)) {
         setZones(backendZones);
-        saveStoredZones(backendZones);
       }
     });
   }, []);
 
   const persistZones = (newZones: Zone[]) => {
     setZones(newZones);
-    saveStoredZones(newZones);
   };
 
   const openNewCameraZone = () => {

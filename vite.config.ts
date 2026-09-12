@@ -9,6 +9,7 @@ export default defineConfig({
   // so the browser never makes cross-origin requests — no CORS issues.
   vite: {
     server: {
+      port: 3000,
       proxy: {
         "/api": {
           target: "http://localhost:8080",

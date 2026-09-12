@@ -1,5 +1,13 @@
 import { createSlice, type PayloadAction } from "@reduxjs/toolkit";
-import { users as initialUsers, type User } from "@/lib/mock-data";
+
+export interface User {
+  id: string;
+  name: string;
+  email: string;
+  role: "farmer" | "admin";
+  phone: string;
+  notificationPrefs?: { inApp: boolean; email: boolean; sms: boolean };
+}
 
 export interface AuthState {
   currentUser: User | null;
@@ -7,8 +15,8 @@ export interface AuthState {
 }
 
 const initialState: AuthState = {
-  currentUser: initialUsers[0] ?? null,
-  users: initialUsers,
+  currentUser: null,
+  users: [],
 };
 
 export const authSlice = createSlice({
@@ -16,27 +24,30 @@ export const authSlice = createSlice({
   initialState,
   reducers: {
     login: (state, action: PayloadAction<string>) => {
-      const email = action.payload.toLowerCase();
-      const found = state.users.find((u) => u.email.toLowerCase() === email);
-      state.currentUser = found ?? state.users[0] ?? null;
+      // In a real implementation this would receive the actual user object from the backend
+      // Since the backend lacks auth, we'll create a placeholder user based on the email
+      const email = action.payload;
+      const role = email.toLowerCase().includes("admin") ? "admin" : "farmer";
+      
+      state.currentUser = {
+        id: "user-" + Date.now(),
+        name: email.split("@")[0],
+        email,
+        role,
+        phone: "N/A"
+      };
     },
     logout: (state) => {
       state.currentUser = null;
     },
     switchRole: (state, action: PayloadAction<"farmer" | "admin">) => {
-      const role = action.payload;
-      const found = state.users.find((u) => u.role === role);
-      if (found) {
-        state.currentUser = found;
+      if (state.currentUser) {
+        state.currentUser.role = action.payload;
       }
     },
     updateCurrentUser: (state, action: PayloadAction<Partial<User>>) => {
       if (state.currentUser) {
         state.currentUser = { ...state.currentUser, ...action.payload };
-        const idx = state.users.findIndex((u) => u.id === state.currentUser?.id);
-        if (idx !== -1) {
-          state.users[idx] = { ...state.users[idx], ...action.payload };
-        }
       }
     },
     setUsers: (state, action: PayloadAction<User[]>) => {

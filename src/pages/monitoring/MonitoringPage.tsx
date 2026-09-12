@@ -2,23 +2,27 @@ import { useEffect, useState, useRef } from "react";
 import { Card } from "@/components/ui/card";
 import { SeverityBadge } from "@/components/alerts/SeverityBadge";
 import { Radio, RefreshCw } from "lucide-react";
-import { animalLabel, zones, zoneById, getStoredCameras } from "@/lib/mock-data";
+import { animalLabel, severityFor } from "@/lib/constants";
 import {
   fetchAllDetections,
   subscribeToWebSocketDetections,
-  severityFor,
+  fetchZonesFromBackend,
+  fetchCamerasFromBackend,
   type Detection,
 } from "@/lib/api";
+import type { Zone, CameraDevice } from "@/lib/types";
 
 export function MonitoringPage() {
   const [feed, setFeed] = useState<Detection[]>([]);
+  const [zones, setZones] = useState<Zone[]>([]);
+  const [cameras, setCameras] = useState<CameraDevice[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedZoneId, setSelectedZoneId] = useState<string>("");
   const videoRef = useRef<HTMLVideoElement>(null);
 
   // Get camera for selected zone
-  const selectedZone = zoneById(selectedZoneId);
-  const camera = selectedZone ? getStoredCameras().find((c) => c.zoneId === selectedZone.id) : null;
+  const selectedZone = zones.find((z) => z.id === selectedZoneId);
+  const camera = selectedZone ? cameras.find((c) => c.zoneId === selectedZone.id) : null;
 
   // Start webcam stream for default webcam cameras
   useEffect(() => {
@@ -57,9 +61,15 @@ export function MonitoringPage() {
     let isMounted = true;
     setLoading(true);
 
-    fetchAllDetections().then((data) => {
+    Promise.all([
+      fetchAllDetections(),
+      fetchZonesFromBackend(),
+      fetchCamerasFromBackend(),
+    ]).then(([detData, zonesData, camerasData]) => {
       if (isMounted) {
-        setFeed(data.slice(0, 25));
+        setFeed(detData.slice(0, 25));
+        setZones(zonesData || []);
+        setCameras(camerasData || []);
         setLoading(false);
       }
     });
@@ -154,7 +164,7 @@ export function MonitoringPage() {
             ) : (
               <ul className="flex flex-col gap-2.5 px-2">
                 {feed.map((det) => {
-                  const zone = zoneById(det.zoneId);
+                  const zone = zones.find((z) => z.id === det.zoneId);
                   const displayZoneName = det.zoneName || zone?.name || det.zoneId;
                   const sev = severityFor(det.animalClass);
                   return (
@@ -165,6 +175,12 @@ export function MonitoringPage() {
                       <img
                         src={det.imageUrl}
                         alt={det.animalName}
+                        onError={(e) => {
+                          const target = e.currentTarget;
+                          if (det.animalClass === "elephant") {
+                            target.src = "/images/elephant.jpg";
+                          }
+                        }}
                         className="h-12 w-12 rounded-md object-cover border border-slate-100 shrink-0"
                       />
                       <div className="min-w-0 flex-1">

@@ -1,7 +1,7 @@
 /**
  * AlertBanner.tsx
  * ─────────────────────────────────────────────────────────────────────────────
- * Renders a persistent alert overlay at the top of the app using Redux state.
+ * Renders a persistent alert overlay at the top-center of the app using Redux state.
  * Each alert survives page refresh (sessionStorage) and auto-dismisses after 5 minutes.
  */
 
@@ -25,22 +25,37 @@ const ALERT_TTL_MS = 5 * 60 * 1000;
 
 const SEVERITY_CFG = {
   critical: {
-    bg: "bg-red-600",
-    border: "border-red-700",
+    wrapper: "bg-gradient-to-r from-red-600 to-red-500 border-red-700 shadow-red-500/40 text-white",
     icon: AlertOctagon,
+    iconColor: "text-white",
+    iconBg: "bg-white/20",
     label: "Critical Alert",
+    labelColor: "text-red-50",
+    mutedColor: "text-red-100",
+    buttonBg: "hover:bg-white/20",
+    pulse: "animate-pulse",
   },
   warning: {
-    bg: "bg-amber-500",
-    border: "border-amber-600",
+    wrapper: "bg-gradient-to-r from-amber-500 to-amber-400 border-amber-600 shadow-amber-500/40 text-white",
     icon: AlertTriangle,
+    iconColor: "text-white",
+    iconBg: "bg-white/20",
     label: "Warning Alert",
+    labelColor: "text-amber-50",
+    mutedColor: "text-amber-100",
+    buttonBg: "hover:bg-white/20",
+    pulse: "",
   },
   info: {
-    bg: "bg-blue-500",
-    border: "border-blue-600",
+    wrapper: "bg-gradient-to-r from-blue-600 to-blue-500 border-blue-700 shadow-blue-500/40 text-white",
     icon: Info,
+    iconColor: "text-white",
+    iconBg: "bg-white/20",
     label: "Detection",
+    labelColor: "text-blue-50",
+    mutedColor: "text-blue-100",
+    buttonBg: "hover:bg-white/20",
+    pulse: "",
   },
 } as const;
 
@@ -93,58 +108,75 @@ function AlertBannerItem({ alert: a }: AlertBannerItemProps) {
   return (
     <div
       className={cn(
-        "flex items-start gap-3 rounded-lg border px-4 py-3 shadow-lg text-white",
-        cfg.bg,
-        cfg.border,
+        "group relative flex w-full items-start gap-4 rounded-xl border p-4 shadow-xl transition-all duration-500 ease-out",
+        "animate-in slide-in-from-top-10 fade-in zoom-in-95",
+        cfg.wrapper
       )}
       role="alert"
     >
-      <Icon className="mt-0.5 h-5 w-5 shrink-0" aria-hidden />
+      <div className={cn("mt-1 flex h-10 w-10 shrink-0 items-center justify-center rounded-full shadow-inner", cfg.iconBg, cfg.pulse)}>
+        <Icon className={cn("h-5 w-5", cfg.iconColor)} aria-hidden />
+      </div>
+
       <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-2">
-          <span className="text-xs font-bold uppercase tracking-wide opacity-90">{cfg.label}</span>
-          <span className="rounded bg-white/20 px-1.5 py-0.5 text-[10px] font-mono">
-            {formatTimeLeft(a.receivedAt)}
-          </span>
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <span className={cn("text-xs font-bold uppercase tracking-wide", cfg.labelColor)}>
+              {cfg.label}
+            </span>
+            <span className="rounded-full bg-black/20 px-2 py-0.5 text-[10px] font-mono text-white/90">
+              {formatTimeLeft(a.receivedAt)}
+            </span>
+          </div>
         </div>
-        <div className="mt-0.5 truncate text-sm font-semibold">
-          {a.detection.animalName} detected in{" "}
-          <span className="font-bold">{a.detection.zoneName || a.detection.zoneId}</span>
+        
+        <div className="mt-1 text-sm font-semibold text-white drop-shadow-sm">
+          <span className="capitalize">{a.detection.animalName}</span> detected in{" "}
+          <span className="font-bold underline decoration-white/40 underline-offset-2">{a.detection.zoneName || a.detection.zoneId}</span>
         </div>
-        <div className="mt-0.5 text-xs opacity-80">
-          Confidence: {Math.round(a.detection.confidence * 100)}% ·{" "}
-          {new Date(a.detection.timestamp).toLocaleTimeString()}
-          {a.detection.status && ` · ${a.detection.status}`}
+        
+        <div className={cn("mt-1 flex items-center gap-2 text-xs font-medium", cfg.mutedColor)}>
+          <span>Confidence: {Math.round(a.detection.confidence * 100)}%</span>
+          <span>&middot;</span>
+          <span>{new Date(a.detection.timestamp).toLocaleTimeString()}</span>
+          {a.detection.status && (
+            <>
+              <span>&middot;</span>
+              <span className="uppercase tracking-wider">{a.detection.status}</span>
+            </>
+          )}
         </div>
       </div>
-      <div className="flex shrink-0 items-center gap-1.5">
+
+      <div className="flex shrink-0 flex-col items-end gap-2">
+        <button
+          aria-label="Dismiss alert"
+          onClick={handleDismiss}
+          className={cn("rounded-full p-1.5 text-white/70 transition-colors hover:text-white", cfg.buttonBg)}
+          title="Dismiss Alert"
+        >
+          <X className="h-4 w-4" />
+        </button>
+
         {isAlarmPlaying ? (
           <button
             aria-label="Stop alarm"
             onClick={handleStopAlarm}
-            className="flex items-center gap-1 rounded bg-black/30 px-2 py-1 text-xs font-medium hover:bg-black/50 transition-colors"
+            className="flex items-center gap-1.5 rounded-md bg-black/20 px-2 py-1 text-xs font-medium text-white transition-colors hover:bg-black/40"
           >
-            <VolumeX className="h-4 w-4" />
+            <VolumeX className="h-3.5 w-3.5" />
             <span>Silence</span>
           </button>
         ) : (
           <button
             aria-label="Replay alarm sound"
             onClick={handleReplayAlarm}
-            className="rounded p-1 opacity-70 hover:opacity-100 hover:bg-white/20 transition-colors"
+            className={cn("rounded-full p-1.5 text-white/70 transition-colors hover:text-white", cfg.buttonBg)}
             title="Start Alarm"
           >
             <Volume2 className="h-4 w-4" />
           </button>
         )}
-        <button
-          aria-label="Dismiss alert"
-          onClick={handleDismiss}
-          className="rounded p-1 opacity-70 hover:opacity-100 hover:bg-white/20 transition-colors"
-          title="Dismiss Alert"
-        >
-          <X className="h-4 w-4" />
-        </button>
       </div>
     </div>
   );
@@ -170,18 +202,22 @@ export function AlertBanner() {
 
   return (
     <div
-      className="pointer-events-auto fixed top-14 left-0 right-0 z-50 flex flex-col gap-2 px-4 pt-2"
+      className="pointer-events-none fixed left-1/2 top-4 z-[100] flex w-full max-w-lg -translate-x-1/2 flex-col gap-3 sm:top-6"
       aria-live="polite"
       aria-label="Active animal detection alerts"
     >
-      {visible.slice(0, 5).map((a) => (
-        <AlertBannerItem key={a.detection.id} alert={a} />
-      ))}
-      {visible.length > 5 && (
-        <div className="text-center text-xs text-muted-foreground py-1">
-          +{visible.length - 5} more alerts
-        </div>
-      )}
+      <div className="pointer-events-auto flex flex-col gap-3">
+        {visible.slice(0, 5).map((a) => (
+          <AlertBannerItem key={a.detection.id} alert={a} />
+        ))}
+        {visible.length > 5 && (
+          <div className="mx-auto w-max rounded-full bg-white/90 px-4 py-1.5 text-xs font-medium text-slate-800 shadow-md backdrop-blur-sm dark:bg-slate-800/90 dark:text-slate-200">
+            +{visible.length - 5} more active alerts
+          </div>
+        )}
+      </div>
     </div>
   );
 }
+
+

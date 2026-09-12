@@ -1,22 +1,73 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { Sprout } from "lucide-react";
+import { Sprout, Loader2, Eye, EyeOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { useAppDispatch, login } from "@/store";
+import { useAppDispatch, useAppSelector, login, selectIsAuthenticated } from "@/store";
+import { useForm } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import * as z from "zod";
+import { toast } from "sonner";
+
+const loginSchema = z.object({
+  email: z.string().email("Invalid email address"),
+  password: z.string().min(1, "Password is required"),
+});
+
+type LoginFormValues = z.infer<typeof loginSchema>;
 
 export function LoginPage() {
   const navigate = useNavigate();
   const dispatch = useAppDispatch();
-  const [email, setEmail] = useState("ravi@farm.io");
-  const [pw, setPw] = useState("demo1234");
+  const isAuthenticated = useAppSelector(selectIsAuthenticated);
+  const [isLoading, setIsLoading] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
 
-  const submit = (e: React.FormEvent) => {
-    e.preventDefault();
-    dispatch(login(email));
-    const isAdmin = email.toLowerCase().includes("admin");
-    navigate({ to: isAdmin ? "/admin/users" : "/dashboard" });
+  useEffect(() => {
+    if (isAuthenticated) {
+      navigate({ to: "/dashboard" });
+    }
+  }, [isAuthenticated, navigate]);
+
+  const {
+    register,
+    handleSubmit,
+    formState: { errors },
+  } = useForm<LoginFormValues>({
+    resolver: zodResolver(loginSchema),
+  });
+
+  const onSubmit = async (data: LoginFormValues) => {
+    setIsLoading(true);
+    try {
+      const response = await fetch("/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(data),
+      });
+
+      if (!response.ok) {
+        throw new Error("Invalid email or password");
+      }
+
+      const resData = await response.json().catch(() => ({}));
+      if (resData.token) {
+        localStorage.setItem("auth_token", resData.token);
+      }
+
+      // In a real application, you'd extract the token or user info from the response
+      // For now, we simulate success based on backend response
+      dispatch(login(data.email));
+      toast.success("Successfully signed in");
+      
+      const isAdmin = data.email.toLowerCase().includes("admin");
+      navigate({ to: isAdmin ? "/admin/users" : "/dashboard" });
+    } catch (error: any) {
+      toast.error(error.message || "Failed to sign in");
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   return (
@@ -44,7 +95,7 @@ export function LoginPage() {
       </div>
 
       <div className="flex items-center justify-center p-6">
-        <form onSubmit={submit} className="w-full max-w-sm">
+        <form onSubmit={handleSubmit(onSubmit)} className="w-full max-w-sm">
           <div className="mb-6 md:hidden">
             <div className="flex items-center gap-2 text-brand-900">
               <Sprout className="h-6 w-6" />
@@ -58,34 +109,45 @@ export function LoginPage() {
 
           <div className="mt-6 flex flex-col gap-4">
             <div>
-              <Label htmlFor="em">Email</Label>
+              <Label htmlFor="email">Email</Label>
               <Input
-                id="em"
+                id="email"
                 type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                className="mt-1"
-                required
+                {...register("email")}
+                className={`mt-1 ${errors.email ? "border-red-500" : ""}`}
+                disabled={isLoading}
               />
+              {errors.email && <p className="mt-1 text-xs text-red-500">{errors.email.message}</p>}
             </div>
             <div>
               <div className="flex items-center justify-between">
-                <Label htmlFor="pw">Password</Label>
+                <Label htmlFor="password">Password</Label>
                 <a className="text-xs text-brand-500 hover:underline" href="#">
                   Forgot password?
                 </a>
               </div>
-              <Input
-                id="pw"
-                type="password"
-                value={pw}
-                onChange={(e) => setPw(e.target.value)}
-                className="mt-1"
-                required
-              />
+              <div className="relative">
+                <Input
+                  id="password"
+                  type={showPassword ? "text" : "password"}
+                  {...register("password")}
+                  className={`mt-1 pr-10 ${errors.password ? "border-red-500" : ""}`}
+                  disabled={isLoading}
+                />
+                <button
+                  type="button"
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-500 hover:text-gray-700 mt-0.5"
+                  onClick={() => setShowPassword(!showPassword)}
+                  tabIndex={-1}
+                >
+                  {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
+              </div>
+              {errors.password && <p className="mt-1 text-xs text-red-500">{errors.password.message}</p>}
             </div>
-            <Button type="submit" className="min-h-11 bg-brand-700 hover:bg-brand-500">
-              Sign in
+            <Button type="submit" disabled={isLoading} className="min-h-11 bg-brand-700 hover:bg-brand-500">
+              {isLoading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+              {isLoading ? "Signing in..." : "Sign in"}
             </Button>
           </div>
 
@@ -95,10 +157,6 @@ export function LoginPage() {
               Create an account
             </Link>
           </p>
-          <div className="mt-6 rounded-md border border-brand-200 bg-brand-50 p-3 text-xs text-brand-900">
-            <p className="font-semibold">Demo logins</p>
-            <p>Farmer: ravi@farm.io · Admin: admin@farm.io (any password)</p>
-          </div>
         </form>
       </div>
     </div>

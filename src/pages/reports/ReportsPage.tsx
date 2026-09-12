@@ -20,13 +20,14 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { animalLabel } from "@/lib/mock-data";
-import { fetchAllDetections, subscribeToWebSocketDetections, type Detection } from "@/lib/api";
+import { animalLabel } from "@/lib/constants";
+import { fetchAllDetections, subscribeToWebSocketDetections, fetchZonesFromBackend, type Detection } from "@/lib/api";
+import type { Zone } from "@/lib/types";
 import { toast } from "sonner";
-import { zones } from "@/lib/mock-data";
 
 export function ReportsPage() {
   const [detections, setDetections] = useState<Detection[]>([]);
+  const [zones, setZones] = useState<Zone[]>([]);
   const [loading, setLoading] = useState(true);
   const [zoneId, setZoneId] = useState<string>("all");
   const [from, setFrom] = useState("");
@@ -37,9 +38,13 @@ export function ReportsPage() {
     let isMounted = true;
     setLoading(true);
 
-    fetchAllDetections().then((data) => {
+    Promise.all([
+      fetchAllDetections(),
+      fetchZonesFromBackend()
+    ]).then(([detData, zonesData]) => {
       if (isMounted) {
-        setDetections(data);
+        setDetections(detData);
+        setZones(zonesData || []);
         setLoading(false);
       }
     });
@@ -56,13 +61,13 @@ export function ReportsPage() {
     };
   }, []);
 
-  // Unique zones from detections + static zones
+  // Unique zones from detections + fetched zones
   const reportZones = useMemo(() => {
     const seen = new Map<string, string>();
     detections.forEach((d) => seen.set(d.zoneId, d.zoneName || d.zoneId));
     zones.forEach((z) => seen.set(z.id, z.name));
     return Array.from(seen.entries()).map(([id, name]) => ({ id, name }));
-  }, [detections]);
+  }, [detections, zones]);
 
   const filtered = useMemo(() => {
     return detections.filter((d) => {

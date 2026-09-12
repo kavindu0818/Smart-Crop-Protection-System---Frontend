@@ -1,5 +1,5 @@
 import { store, selectCurrentUser, login, logout, switchRole } from "@/store";
-import { type User } from "./mock-data";
+import { type User } from "./types";
 
 export const useAuthUser = (): User | null => {
   return selectCurrentUser(store.getState());

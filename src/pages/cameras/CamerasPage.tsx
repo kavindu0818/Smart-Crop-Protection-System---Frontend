@@ -32,15 +32,15 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import {
-  getStoredCameras,
-  saveStoredCameras,
-  getStoredZones,
-  saveStoredZones,
-  type CameraDevice,
-  type Zone,
-} from "@/lib/mock-data";
 import { cn } from "@/lib/utils";
+import {
+  fetchCamerasFromBackend,
+  fetchZonesFromBackend,
+  saveCameraToBackend,
+  deleteCameraFromBackend,
+  saveZoneToBackend,
+} from "@/lib/api";
+import type { CameraDevice, Zone } from "@/lib/types";
 
 export function CamerasPage() {
   const navigate = useNavigate();
@@ -50,14 +50,13 @@ export function CamerasPage() {
   const [dialogOpen, setDialogOpen] = useState(false);
 
   useEffect(() => {
-    setCameras(getStoredCameras());
-    setZones(getStoredZones());
+    fetchCamerasFromBackend().then((data) => {
+      if (data) setCameras(data);
+    });
+    fetchZonesFromBackend().then((data) => {
+      if (data) setZones(data);
+    });
   }, []);
-
-  const persistCameras = (newCameras: CameraDevice[]) => {
-    setCameras(newCameras);
-    saveStoredCameras(newCameras);
-  };
 
   const openNewCameraDialog = () => {
     setEditingCamera({
@@ -80,7 +79,7 @@ export function CamerasPage() {
     setDialogOpen(true);
   };
 
-  const saveCamera = (cam: CameraDevice) => {
+  const saveCamera = async (cam: CameraDevice) => {
     const idx = cameras.findIndex((c) => c.id === cam.id);
     let next: CameraDevice[];
     if (idx >= 0) {
@@ -93,22 +92,34 @@ export function CamerasPage() {
     if (cam.zoneId) {
       const updatedZones = zones.map((z) => {
         if (z.id === cam.zoneId) {
-          return { ...z, cameraId: cam.id, cameraSource: cam.name };
+          const updatedZone = { ...z, cameraId: cam.id, cameraSource: cam.name };
+          saveZoneToBackend(updatedZone).catch(console.error);
+          return updatedZone;
         }
         return z;
       });
       setZones(updatedZones);
-      saveStoredZones(updatedZones);
     }
 
-    persistCameras(next);
+    setCameras(next);
     setDialogOpen(false);
     setEditingCamera(null);
+
+    try {
+      await saveCameraToBackend(cam);
+    } catch (err) {
+      console.error(err);
+    }
   };
 
-  const deleteCamera = (id: string) => {
+  const deleteCamera = async (id: string) => {
     const next = cameras.filter((c) => c.id !== id);
-    persistCameras(next);
+    setCameras(next);
+    try {
+      await deleteCameraFromBackend(id);
+    } catch (err) {
+      console.error(err);
+    }
   };
 
   const toggleStatus = (cam: CameraDevice) => {
