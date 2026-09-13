@@ -93,6 +93,7 @@ function AppLayout() {
 function titleFor(pathname: string) {
   if (pathname.startsWith("/dashboard")) return "Dashboard";
   if (pathname.startsWith("/monitoring")) return "Live Monitoring";
+  if (pathname.startsWith("/alerts")) return "Live Alerts";
   if (pathname.startsWith("/history")) return "Alert History";
   if (pathname.startsWith("/zones")) return "Zone Management";
   if (pathname.startsWith("/cameras")) return "Camera Management";

@@ -385,6 +385,51 @@ export async function fetchUsersFromBackend(): Promise<User[] | null> {
   }
 }
 
+export async function fetchCurrentFarmerProfile(email?: string): Promise<User | null> {
+  try {
+    const res = await fetch("/api/auth/me", {
+      headers: getAuthHeaders(),
+    });
+    if (res.ok) {
+      return await res.json();
+    }
+  } catch (_e) {
+    // Ignore error
+  }
+
+  // Fallback: search /api/users if email is known
+  if (email) {
+    try {
+      const allUsers = await fetchUsersFromBackend();
+      if (allUsers) {
+        const found = allUsers.find(
+          (u) => u.email.toLowerCase() === email.toLowerCase(),
+        );
+        if (found) return found;
+      }
+    } catch (_e) {
+      // Ignore error
+    }
+  }
+
+  return null;
+}
+
+export async function updateUserProfileInBackend(user: Partial<User>): Promise<boolean> {
+  try {
+    const endpoint = user.id ? `/api/users/${encodeURIComponent(user.id)}` : "/api/auth/profile";
+    const res = await fetch(endpoint, {
+      method: "PUT",
+      headers: getJsonHeaders(),
+      body: JSON.stringify(user),
+    });
+    return res.ok;
+  } catch (err) {
+    console.warn("Failed to update user profile in backend:", err);
+    return false;
+  }
+}
+
 export async function fetchCamerasFromBackend(): Promise<CameraDevice[] | null> {
   try {
     const res = await fetch("/api/cameras", {

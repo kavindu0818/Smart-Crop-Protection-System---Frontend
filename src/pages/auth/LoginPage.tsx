@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useAppDispatch, useAppSelector, login, selectIsAuthenticated } from "@/store";
+import { fetchCurrentFarmerProfile } from "@/lib/api";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
@@ -48,7 +49,12 @@ export function LoginPage() {
       });
 
       if (!response.ok) {
-        throw new Error("Invalid email or password");
+        let errMessage = "Invalid email or password";
+        try {
+          const errJson = await response.json();
+          if (errJson.message) errMessage = errJson.message;
+        } catch (_) {}
+        throw new Error(errMessage);
       }
 
       const resData = await response.json().catch(() => ({}));
@@ -56,12 +62,30 @@ export function LoginPage() {
         localStorage.setItem("auth_token", resData.token);
       }
 
-      // In a real application, you'd extract the token or user info from the response
-      // For now, we simulate success based on backend response
-      dispatch(login(data.email));
+      // Fetch real farmer profile from backend
+      let realUser: any = resData.user || (resData.id ? resData : null);
+      if (!realUser) {
+        realUser = await fetchCurrentFarmerProfile(data.email);
+      }
+
+      const role = realUser?.role || (data.email.toLowerCase().includes("admin") ? "admin" : "farmer");
+      const name = realUser?.name || data.email.split("@")[0];
+      const phone = realUser?.phone || "";
+
+      dispatch(
+        login({
+          id: realUser?.id ? String(realUser.id) : undefined,
+          email: realUser?.email || data.email,
+          name,
+          phone,
+          role,
+          notificationPrefs: realUser?.notificationPrefs,
+        }),
+      );
+
       toast.success("Successfully signed in");
-      
-      const isAdmin = data.email.toLowerCase().includes("admin");
+
+      const isAdmin = role === "admin";
       navigate({ to: isAdmin ? "/admin/users" : "/dashboard" });
     } catch (error: any) {
       toast.error(error.message || "Failed to sign in");

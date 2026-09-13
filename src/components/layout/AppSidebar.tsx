@@ -42,6 +42,7 @@ const farmerItems = [
 const adminItems = [
   { title: "User Management", url: "/admin/users", icon: Users },
   { title: "System Settings", url: "/admin/settings", icon: Cog },
+  { title: "Account Settings", url: "/settings", icon: Settings },
 ];
 
 export function AppSidebar() {
@@ -87,19 +88,24 @@ export function AppSidebar() {
           <SidebarGroupContent>
             <SidebarMenu>
               {items.map((item) => {
+                const Icon = item.icon;
                 const active = pathname === item.url;
                 return (
                   <SidebarMenuItem key={item.url}>
                     <SidebarMenuButton
                       asChild
                       isActive={active}
+                      tooltip={item.title}
                       className={cn(
-                        "min-h-11 text-sidebar-foreground hover:bg-brand-700/50 hover:text-white",
-                        active && "bg-brand-700 text-white hover:bg-brand-700",
+                        "min-h-11 text-sidebar-foreground hover:bg-brand-700/50 hover:text-white transition-colors",
+                        active && "bg-brand-700 text-white hover:bg-brand-700 font-medium",
                       )}
                     >
-                      <Link to={item.url}>
-                        <span>{item.title}</span>
+                      <Link to={item.url} className="flex items-center gap-3">
+                        <Icon className="h-4 w-4 shrink-0" />
+                        <span className="truncate group-data-[collapsible=icon]:hidden">
+                          {item.title}
+                        </span>
                       </Link>
                     </SidebarMenuButton>
                   </SidebarMenuItem>
@@ -111,23 +117,47 @@ export function AppSidebar() {
       </SidebarContent>
 
       <SidebarFooter className="border-t border-sidebar-border/60 p-3">
+        {/* Expanded footer content */}
         <div className="flex flex-col gap-2 group-data-[collapsible=icon]:hidden">
           {user && (
-            <div className="rounded-md bg-brand-700/40 px-3 py-2 text-xs text-sidebar-foreground"></div>
+            <div className="flex flex-col rounded-md bg-brand-700/40 px-3 py-2 text-xs text-sidebar-foreground">
+              <span className="font-semibold truncate">{user.name || "User"}</span>
+              <span className="truncate text-[11px] opacity-75">{user.email}</span>
+            </div>
           )}
           <button
             onClick={handleSwitchRole}
-            className="flex min-h-11 items-center gap-2 rounded-md px-3 text-xs font-medium text-sidebar-foreground hover:bg-brand-700/50"
+            className="flex min-h-11 items-center gap-2 rounded-md px-3 text-xs font-medium text-sidebar-foreground hover:bg-brand-700/50 transition-colors"
           >
-            <ShieldCheck className="h-4 w-4" />
-            Switch to {isAdmin ? "Farmer" : "Admin"} view
+            <ShieldCheck className="h-4 w-4 shrink-0" />
+            <span>Switch to {isAdmin ? "Farmer" : "Admin"} view</span>
           </button>
           <button
             onClick={handleLogout}
-            className="flex min-h-11 items-center gap-2 rounded-md px-3 text-xs font-medium text-sidebar-foreground hover:bg-brand-700/50"
+            className="flex min-h-11 items-center gap-2 rounded-md px-3 text-xs font-medium text-sidebar-foreground hover:bg-brand-700/50 transition-colors"
+          >
+            <LogOut className="h-4 w-4 shrink-0" />
+            <span>Log out</span>
+          </button>
+        </div>
+
+        {/* Collapsed icon-only footer content */}
+        <div className="hidden flex-col items-center gap-2 group-data-[collapsible=icon]:flex">
+          <button
+            onClick={handleSwitchRole}
+            title={`Switch to ${isAdmin ? "Farmer" : "Admin"} view`}
+            className="grid h-9 w-9 place-items-center rounded-md text-sidebar-foreground hover:bg-brand-700/50 transition-colors"
+            aria-label="Switch role"
+          >
+            <ShieldCheck className="h-4 w-4" />
+          </button>
+          <button
+            onClick={handleLogout}
+            title="Log out"
+            className="grid h-9 w-9 place-items-center rounded-md text-sidebar-foreground hover:bg-brand-700/50 transition-colors"
+            aria-label="Log out"
           >
             <LogOut className="h-4 w-4" />
-            Log out
           </button>
         </div>
       </SidebarFooter>
