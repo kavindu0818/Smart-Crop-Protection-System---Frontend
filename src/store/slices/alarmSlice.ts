@@ -1,5 +1,5 @@
 import { createSlice, type PayloadAction, type Dispatch } from "@reduxjs/toolkit";
-import type { Detection } from "@/lib/api";
+import { type Detection, resolveZoneName } from "@/lib/api";
 
 export interface AlarmSettings {
   enabled: boolean;
@@ -53,7 +53,37 @@ function loadRawAlerts(): ActiveAlert[] {
   if (typeof window === "undefined") return [];
   try {
     const raw = sessionStorage.getItem(STORAGE_KEY_ALERTS);
-    if (raw) return JSON.parse(raw) as ActiveAlert[];
+    if (raw) {
+      const parsed = JSON.parse(raw) as ActiveAlert[];
+      const validAlerts = parsed
+        .filter(
+          (a) =>
+            a.detection &&
+            Boolean(a.detection.zoneName && a.detection.zoneName.trim()) &&
+            (a.detection.zoneName || "").trim().toLowerCase() !== "zone a" &&
+            (a.detection.zoneId || "").trim().toLowerCase() !== "zone-a" &&
+            typeof a.detection.confidence === "number" &&
+            !isNaN(a.detection.confidence) &&
+            a.detection.confidence > 0,
+        )
+        .map((a) => {
+          const cleanName = resolveZoneName(a.detection.zoneName || a.detection.zoneId);
+          if (cleanName && cleanName !== a.detection.zoneName) {
+            return {
+              ...a,
+              detection: {
+                ...a.detection,
+                zoneName: cleanName,
+              },
+            };
+          }
+          return a;
+        });
+      if (validAlerts.length !== parsed.length || JSON.stringify(validAlerts) !== raw) {
+        sessionStorage.setItem(STORAGE_KEY_ALERTS, JSON.stringify(validAlerts));
+      }
+      return validAlerts;
+    }
   } catch (_e) {
     // Ignore parse error
   }
@@ -85,7 +115,25 @@ export const alarmSlice = createSlice({
   initialState,
   reducers: {
     addAlert: (state, action: PayloadAction<Detection>) => {
-      const detection = action.payload;
+      const incoming = action.payload;
+      if (!incoming) return;
+      const cleanZoneName = resolveZoneName(incoming.zoneName || incoming.zoneId);
+      const detection: Detection = {
+        ...incoming,
+        zoneName: cleanZoneName,
+      };
+      // Must have a real zone from backend; never accept alerts with missing zone or dummy Zone A
+      if (
+        !detection.zoneName ||
+        !detection.zoneName.trim() ||
+        typeof detection.confidence !== "number" ||
+        isNaN(detection.confidence) ||
+        detection.confidence <= 0 ||
+        detection.zoneName.trim().toLowerCase() === "zone a" ||
+        (detection.zoneId || "").trim().toLowerCase() === "zone-a"
+      ) {
+        return;
+      }
       if (state.alerts.some((a) => a.detection.id === detection.id)) {
         return;
       }

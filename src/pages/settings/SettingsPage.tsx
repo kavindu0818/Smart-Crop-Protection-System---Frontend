@@ -46,7 +46,9 @@ import {
   Smartphone,
   Radio,
   SlidersHorizontal,
+  AlertCircle,
 } from "lucide-react";
+
 
 export function SettingsPage() {
   const dispatch = useAppDispatch();

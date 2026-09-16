@@ -10,11 +10,12 @@ export interface Point {
 export interface CameraDevice {
   id: string;
   name: string;
-  type: "default_webcam" | "ip_camera" | "rtsp_stream" | "usb_camera" | string;
+  type: "default_webcam" | "ip_camera" | "rtsp_stream" | "usb_camera" | "phone_camera" | string;
   status: "online" | "offline" | "maintenance" | string;
   zoneId?: string;
   resolution: string;
   ipAddress?: string;
+  ipWebcamUrl?: string;
   fps?: number;
   fov?: string;
   location?: string;
@@ -28,6 +29,8 @@ export interface Zone {
   status: "normal" | "alert" | string;
   sensorIds: string[];
   cameraId?: string;
+  cameraIp?: string;
+  ipWebcamUrl?: string;
   polygonPoints?: Point[];
   bufferPolygonPoints?: Point[];
   bufferDistanceMeters?: number;

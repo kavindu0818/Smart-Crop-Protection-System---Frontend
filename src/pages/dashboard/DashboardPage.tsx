@@ -14,7 +14,13 @@ import { Card } from "@/components/ui/card";
 import { SeverityBadge } from "@/components/alerts/SeverityBadge";
 import { animalLabel, severityFor } from "@/lib/constants";
 import type { AnimalClass, Zone } from "@/lib/types";
-import { fetchAllDetections, subscribeToWebSocketDetections, fetchZonesFromBackend, type Detection } from "@/lib/api";
+import {
+  fetchAllDetections,
+  subscribeToWebSocketDetections,
+  fetchZonesFromBackend,
+  resolveZoneName,
+  type Detection,
+} from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 export function DashboardPage() {
@@ -176,8 +182,8 @@ export function DashboardPage() {
             ) : (
               <ul className="flex flex-col gap-2 px-2">
                 {recent.map((d) => {
-                  const zone = zones.find(z => z.id === d.zoneId);
-                  const displayZoneName = d.zoneName || zone?.name || d.zoneId;
+                  const zone = zones.find((z) => z.id === d.zoneId || z.id === d.zoneName);
+                  const displayZoneName = (zone ? zone.name : null) || resolveZoneName(d.zoneName || d.zoneId);
                   const sev = severityFor(d.animalClass);
                   return (
                     <li key={d.id} className="rounded-md border border-border bg-white p-2.5">

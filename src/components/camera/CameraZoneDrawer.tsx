@@ -27,7 +27,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import type { Point, Zone } from "@/lib/types";
+import type { Point, Zone, CameraDevice } from "@/lib/types";
 import { generateOffsetPolygon } from "@/lib/polygon-offset";
 
 export interface CameraZoneDrawerProps {
@@ -35,6 +35,10 @@ export interface CameraZoneDrawerProps {
   onSave: (zone: Zone) => void;
   onCancel: () => void;
   defaultImageUrl?: string;
+  /** Pre-fill the IP Webcam URL from a registered phone camera device */
+  ipWebcamUrl?: string;
+  /** List of registered cameras from the backend, for the camera picker dropdown */
+  cameras?: CameraDevice[];
 }
 
 export function CameraZoneDrawer({
@@ -42,6 +46,8 @@ export function CameraZoneDrawer({
   onSave,
   onCancel,
   defaultImageUrl = "/images/zone.jpg",
+  ipWebcamUrl: propIpWebcamUrl = "",
+  cameras = [],
 }: CameraZoneDrawerProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -50,10 +56,111 @@ export function CameraZoneDrawer({
   const [cameraActive, setCameraActive] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
 
-  // Source Mode: Live Camera vs. Base Zone Image
-  const [sourceMode, setSourceMode] = useState<"camera" | "image">(
-    initialZone?.imageUrl || defaultImageUrl ? "image" : "image",
-  );
+  // Resolve initial camera associated with this zone
+  const resolveAssociatedCameraId = (): string => {
+    if (initialZone?.cameraId) return initialZone.cameraId;
+    if (initialZone?.id && cameras.length > 0) {
+      const match = cameras.find((c) => c.zoneId === initialZone.id);
+      if (match) return match.id;
+    }
+    return "";
+  };
+
+  const initialCamId = resolveAssociatedCameraId();
+  const initialCam = cameras.find((c) => c.id === initialCamId);
+
+  // Auto-resolved IP / stream URL from zone or associated camera
+  const initialIpUrl =
+    initialZone?.ipWebcamUrl ||
+    initialZone?.cameraIp ||
+    initialCam?.ipWebcamUrl ||
+    initialCam?.ipAddress ||
+    propIpWebcamUrl ||
+    "";
+
+  // IP Webcam URL (auto-filled from camera_devices or initialZone)
+  const [ipWebcamUrlInput, setIpWebcamUrlInput] = useState(initialIpUrl);
+
+  // Selected camera from the registered cameras list
+  const [selectedCameraId, setSelectedCameraId] = useState<string>(initialCamId);
+
+  // Source Mode:
+  //   "image"     — draw on static base zone image
+  //   "camera"    — draw on live laptop/USB webcam feed
+  //   "ip_webcam" — draw on phone IP Webcam MJPEG stream (auto-set when phone camera selected)
+  const [sourceMode, setSourceMode] = useState<"camera" | "image" | "ip_webcam">(() => {
+    if (initialCam?.type === "phone_camera" || initialCam?.type === "ip_camera" || initialCam?.type === "rtsp_stream" || initialIpUrl) {
+      return "ip_webcam";
+    }
+    if (initialCam?.type === "default_webcam") {
+      return "camera";
+    }
+    return "image";
+  });
+
+  // Automatically sync and activate the camera associated with this zone
+  useEffect(() => {
+    const camId =
+      initialZone?.cameraId ||
+      (initialZone?.id ? cameras.find((c) => c.zoneId === initialZone.id)?.id : "") ||
+      "";
+
+    if (camId) {
+      setSelectedCameraId(camId);
+      const cam = cameras.find((c) => c.id === camId);
+      const url =
+        initialZone?.ipWebcamUrl ||
+        initialZone?.cameraIp ||
+        cam?.ipWebcamUrl ||
+        cam?.ipAddress ||
+        "";
+
+      if (url) {
+        setIpWebcamUrlInput(url);
+      }
+
+      if (cam?.type === "phone_camera" || cam?.type === "ip_camera" || cam?.type === "rtsp_stream" || url) {
+        setSourceMode("ip_webcam");
+        stopCamera();
+      } else if (cam?.type === "default_webcam") {
+        setSourceMode("camera");
+        startCamera();
+      }
+    }
+  }, [initialZone, cameras]);
+
+  /** When user picks a camera from the dropdown, auto-fill IP and switch source mode */
+  const handleCameraSelect = (camId: string) => {
+    setSelectedCameraId(camId);
+    if (!camId) {
+      return;
+    }
+    const cam = cameras.find((c) => c.id === camId);
+    if (!cam) return;
+
+    if (cam.type === "phone_camera") {
+      // Phone camera — auto-switch to IP Webcam stream mode for live boundary drawing
+      const url = cam.ipWebcamUrl || (cam.ipAddress ? cam.ipAddress : "");
+      setIpWebcamUrlInput(url);
+      setSourceMode("ip_webcam");
+      stopCamera();
+    } else if (cam.type === "default_webcam") {
+      // Built-in / USB webcam — use the browser getUserMedia stream
+      setSourceMode("camera");
+      startCamera();
+    } else {
+      // ip_camera, rtsp_stream, usb_camera — use IP Webcam stream if URL available
+      const url = cam.ipWebcamUrl || (cam.ipAddress ? cam.ipAddress : "");
+      if (url) {
+        setIpWebcamUrlInput(url);
+        setSourceMode("ip_webcam");
+        stopCamera();
+      } else {
+        setSourceMode("image");
+        stopCamera();
+      }
+    }
+  };
   const [imageUrl, setImageUrl] = useState<string>(
     initialZone?.imageUrl || defaultImageUrl || "/images/zone.jpg",
   );
@@ -108,7 +215,7 @@ export function CameraZoneDrawer({
   const draggedIdxRef = useRef<number | null>(draggedIdx);
   const hoveredIdxRef = useRef<number | null>(hoveredIdx);
   const intrusionAlertRef = useRef<"none" | "warning" | "critical">("none");
-  const sourceModeRef = useRef<"camera" | "image">(sourceMode);
+  const sourceModeRef = useRef<"camera" | "image" | "ip_webcam">(sourceMode);
   const cameraActiveRef = useRef<boolean>(cameraActive);
   const mediaStreamRef = useRef<MediaStream | null>(null);
 
@@ -517,19 +624,40 @@ export function CameraZoneDrawer({
       alert("Please define at least 3 points to form a closed land boundary.");
       return;
     }
+    const normalizedIpUrl = ipWebcamUrlInput.trim().replace(/\/+$/, "");
+    const selectedCam = cameras.find((c) => c.id === selectedCameraId);
+
+    // Build cameraSource label: prefer selected camera name, else derive from source mode
+    let cameraSourceLabel: string;
+    if (selectedCam) {
+      cameraSourceLabel = `${selectedCam.name} (${selectedCam.type.replace(/_/g, " ")})`;
+    } else if (sourceMode === "image") {
+      cameraSourceLabel = "Base Zone Image (zone.jpg)";
+    } else if (sourceMode === "ip_webcam") {
+      cameraSourceLabel = `Phone Camera (${normalizedIpUrl})`;
+    } else {
+      cameraSourceLabel = "Default Camera (Device 0)";
+    }
+
     const zone: Zone = {
       id: initialZone?.id || `z_${Date.now()}`,
-      name: name.trim() || (sourceMode === "image" ? "Base Crop Zone" : "Camera Boundary Zone"),
+      name: name.trim() || (sourceMode === "image" ? "Base Crop Zone" : sourceMode === "ip_webcam" ? "Phone Camera Zone" : "Camera Boundary Zone"),
       type,
       status: intrusionAlert === "critical" ? "alert" : initialZone?.status || "normal",
       sensorIds: initialZone?.sensorIds?.length ? initialZone.sensorIds : ["CAM-01"],
+      cameraId: selectedCameraId || undefined,
+      cameraIp: selectedCam?.ipAddress || initialZone?.cameraIp || undefined,
       polygonPoints: points,
       bufferPolygonPoints: bufferPoints,
       bufferDistanceMeters: bufferDistance,
       enableBufferZone: enableBuffer,
       color,
       sensitivity,
-      cameraSource: sourceMode === "image" ? "Base Zone Image (zone.jpg)" : "Default Camera (Device 0)",
+      // Persist the phone camera URL so live monitoring can stream it
+      ipWebcamUrl: (sourceMode === "ip_webcam" || selectedCam?.type === "phone_camera")
+        ? (normalizedIpUrl || selectedCam?.ipAddress || initialZone?.ipWebcamUrl)
+        : (selectedCam?.ipWebcamUrl || undefined),
+      cameraSource: cameraSourceLabel,
       imageUrl: sourceMode === "image" ? imageUrl : undefined,
     };
     onSave(zone);
@@ -543,19 +671,28 @@ export function CameraZoneDrawer({
           <h2 className="flex items-center gap-2 text-lg font-bold text-foreground">
             {sourceMode === "image" ? (
               <ImageIcon className="h-5 w-5 text-emerald-500" />
+            ) : sourceMode === "ip_webcam" ? (
+              <span className="text-lg">📱</span>
             ) : (
               <Camera className="h-5 w-5 text-brand-500" />
             )}
-            {sourceMode === "image" ? "Base Zone Boundary Setup" : "Default Camera Dual-Boundary Setup"}
+            {sourceMode === "image"
+              ? "Base Zone Boundary Setup"
+              : sourceMode === "ip_webcam"
+              ? "Phone Camera Zone Setup — Draw Boundary on Live Feed"
+              : "Default Camera Dual-Boundary Setup"}
           </h2>
           <p className="text-xs text-muted-foreground">
             {sourceMode === "image"
-              ? "Drawing boundary on base zone image (zone.jpg). Click and drag points on your crop field."
-              : "Draw your land boundary. The system automatically calculates a 20-meter outer perimeter boundary offset around your land."}
+              ? "Drawing boundary on base zone image. Click and drag vertices on your crop field."
+              : sourceMode === "ip_webcam"
+              ? "Streaming from your phone camera (IP Webcam). Draw your land boundary directly on the live feed."
+              : "Draw your land boundary. The system automatically calculates a 20-meter outer perimeter boundary offset."}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {/* Source Mode Toggle */}
+          {/* Source Mode Toggle — tabs for Image and Live Laptop Camera.
+              Phone Camera (ip_webcam) activates automatically when selected from dropdown. */}
           <div className="flex items-center rounded-lg border bg-muted p-1">
             <Button
               type="button"
@@ -564,17 +701,32 @@ export function CameraZoneDrawer({
               onClick={() => {
                 setSourceMode("image");
                 stopCamera();
+                setSelectedCameraId("");
+                setIpWebcamUrlInput("");
               }}
               className="h-7 text-xs gap-1.5"
             >
               <ImageIcon className="h-3.5 w-3.5" /> Base Zone Image
             </Button>
+            {/* Phone Camera tab — shown automatically when ip_webcam mode is active */}
+            {sourceMode === "ip_webcam" && (
+              <Button
+                type="button"
+                size="sm"
+                variant="default"
+                className="h-7 text-xs gap-1.5 cursor-default"
+              >
+                <span className="text-sm">📱</span> Phone Camera
+              </Button>
+            )}
             <Button
               type="button"
               size="sm"
               variant={sourceMode === "camera" ? "default" : "ghost"}
               onClick={() => {
                 setSourceMode("camera");
+                setSelectedCameraId("");
+                setIpWebcamUrlInput("");
                 startCamera();
               }}
               className="h-7 text-xs gap-1.5"
@@ -602,6 +754,30 @@ export function CameraZoneDrawer({
                   className="h-full w-full object-contain select-none pointer-events-none"
                 />
               </div>
+            ) : sourceMode === "ip_webcam" ? (
+              /* Phone Camera IP Webcam MJPEG stream — auto-activated when phone camera is selected */
+              <div className="relative h-full w-full bg-zinc-950">
+                {ipWebcamUrlInput.trim() ? (
+                  <img
+                    src={`${ipWebcamUrlInput.trim().replace(/\/+$/, "")}/video`}
+                    alt="Phone Camera Live Feed"
+                    className="h-full w-full object-contain"
+                    onError={(e) => {
+                      const el = e.target as HTMLImageElement;
+                      // Fallback: try shot.jpg snapshot if /video fails
+                      if (!el.src.includes("shot.jpg")) {
+                        el.src = `${ipWebcamUrlInput.trim().replace(/\/+$/, "")}/shot.jpg`;
+                      }
+                    }}
+                  />
+                ) : (
+                  <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 text-zinc-400 text-center p-6">
+                    <span className="text-5xl">📱</span>
+                    <p className="text-sm font-semibold text-white">Phone Camera Selected</p>
+                    <p className="text-xs text-zinc-400">Make sure IP Webcam app is running on your phone and both devices are on the same Wi-Fi network.</p>
+                  </div>
+                )}
+              </div>
             ) : (
               <video
                 ref={videoRef}
@@ -624,7 +800,11 @@ export function CameraZoneDrawer({
             <div className="absolute left-3 top-3 flex flex-wrap gap-2 pointer-events-none">
               <span className="inline-flex items-center gap-1.5 rounded-md bg-black/75 px-2.5 py-1 text-xs font-medium text-white backdrop-blur">
                 <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
-                {sourceMode === "image" ? "Base Zone Image (zone.jpg)" : "Default Camera (Device 0)"}
+                {sourceMode === "image"
+                  ? "Base Zone Image (zone.jpg)"
+                  : sourceMode === "ip_webcam"
+                  ? `📱 Phone Camera — ${ipWebcamUrlInput.trim() || "No URL"}`
+                  : "Default Camera (Device 0)"}
               </span>
 
               {enableBuffer && (
@@ -664,16 +844,16 @@ export function CameraZoneDrawer({
                 >
                   <Layers className="mr-1 h-3.5 w-3.5" /> Binary Mask Mode
                 </Button>
-                {sourceMode === "camera" && (
-                  <Button
-                    size="sm"
-                    variant={viewMode === "motion" ? "default" : "ghost"}
-                    onClick={() => setViewMode("motion")}
-                    className="h-7 text-xs"
-                  >
-                    <Activity className="mr-1 h-3.5 w-3.5" /> Motion Monitor
-                  </Button>
-                )}
+              {sourceMode === "camera" && (
+                <Button
+                  size="sm"
+                  variant={viewMode === "motion" ? "default" : "ghost"}
+                  onClick={() => setViewMode("motion")}
+                  className="h-7 text-xs"
+                >
+                  <Activity className="mr-1 h-3.5 w-3.5" /> Motion Monitor
+                </Button>
+              )}
               </div>
 
               <Button
@@ -735,6 +915,66 @@ export function CameraZoneDrawer({
         {/* Right Form Controls */}
         <div className="flex flex-col justify-between gap-4 lg:col-span-4">
           <div className="flex flex-col gap-4">
+            {/* ─── Camera Selection Dropdown ─────────────────────────── */}
+            {cameras.length > 0 && (
+              <div className="rounded-lg border border-brand-500/30 bg-brand-500/5 p-3 flex flex-col gap-2">
+                <Label className="flex items-center gap-1.5 text-sm font-semibold">
+                  <Camera className="h-3.5 w-3.5 text-brand-500" />
+                  Select Camera
+                </Label>
+                <Select
+                  value={selectedCameraId}
+                  onValueChange={handleCameraSelect}
+                >
+                  <SelectTrigger id="cam-select">
+                    <SelectValue placeholder="-- Choose a registered camera --" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="">-- No camera selected --</SelectItem>
+                    {cameras.map((cam) => (
+                      <SelectItem key={cam.id} value={cam.id}>
+                        <span className="flex items-center gap-2">
+                          <span>
+                            {cam.type === "phone_camera" ? "📱" :
+                             cam.type === "default_webcam" ? "💻" :
+                             cam.type === "ip_camera" ? "🌐" :
+                             cam.type === "rtsp_stream" ? "📡" : "🔌"}
+                          </span>
+                          <span className="font-medium">{cam.name}</span>
+                          <span className="text-xs text-muted-foreground">
+                            {cam.ipAddress || cam.ipWebcamUrl || "—"}
+                          </span>
+                        </span>
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                {selectedCameraId && (() => {
+                  const cam = cameras.find((c) => c.id === selectedCameraId);
+                  return cam ? (
+                    <div className="flex items-center gap-2 rounded-md bg-brand-500/10 px-2.5 py-1.5 text-[11px]">
+                      <span className="font-semibold text-brand-700 dark:text-brand-300">Camera ID:</span>
+                      <code className="font-mono text-foreground">{cam.id}</code>
+                      <span className="mx-1 text-muted-foreground">·</span>
+                      <span className="font-semibold text-brand-700 dark:text-brand-300">IP:</span>
+                      <code className="font-mono text-foreground">
+                        {cam.ipWebcamUrl || cam.ipAddress || "N/A"}
+                      </code>
+                      <span
+                        className={`ml-auto rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
+                          cam.status === "online"
+                            ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-400"
+                            : "bg-zinc-100 text-zinc-500 dark:bg-zinc-800 dark:text-zinc-400"
+                        }`}
+                      >
+                        {cam.status}
+                      </span>
+                    </div>
+                  ) : null;
+                })()}
+              </div>
+            )}
+
             <div>
               <Label htmlFor="zname">Zone Name</Label>
               <Input

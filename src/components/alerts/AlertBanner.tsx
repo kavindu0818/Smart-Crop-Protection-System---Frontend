@@ -20,6 +20,7 @@ import {
   type ActiveAlert,
 } from "@/store";
 import { cn } from "@/lib/utils";
+import { resolveZoneName } from "@/lib/api";
 
 const ALERT_TTL_MS = 5 * 60 * 1000;
 
@@ -129,12 +130,14 @@ function AlertBannerItem({ alert: a }: AlertBannerItemProps) {
             </span>
           </div>
         </div>
-        
+
         <div className="mt-1 text-sm font-semibold text-white drop-shadow-sm">
           <span className="capitalize">{a.detection.animalName}</span> detected in{" "}
-          <span className="font-bold underline decoration-white/40 underline-offset-2">{a.detection.zoneName || a.detection.zoneId}</span>
+          <span className="font-bold underline decoration-white/40 underline-offset-2">
+            {a.detection.zoneName || resolveZoneName(a.detection.zoneId)}
+          </span>
         </div>
-        
+
         <div className={cn("mt-1 flex items-center gap-2 text-xs font-medium", cfg.mutedColor)}>
           <span>Confidence: {Math.round(a.detection.confidence * 100)}%</span>
           <span>&middot;</span>
@@ -194,9 +197,19 @@ export function AlertBanner() {
     return () => clearInterval(id);
   }, [dispatch]);
 
-  // Filter client-side without mutating store
+  // Filter client-side without mutating store (excluding dummy Zone A or invalid alerts)
   const now = Date.now();
-  const visible = alerts.filter((a) => !a.dismissed && now - a.receivedAt < ALERT_TTL_MS);
+  const visible = alerts.filter(
+    (a) =>
+      !a.dismissed &&
+      now - a.receivedAt < ALERT_TTL_MS &&
+      Boolean((a.detection.zoneName && a.detection.zoneName.trim()) || (a.detection.zoneId && a.detection.zoneId.trim())) &&
+      (a.detection.zoneName || "").trim().toLowerCase() !== "zone a" &&
+      (a.detection.zoneId || "").trim().toLowerCase() !== "zone-a" &&
+      typeof a.detection.confidence === "number" &&
+      !isNaN(a.detection.confidence) &&
+      a.detection.confidence > 0,
+  );
 
   if (visible.length === 0) return null;
 

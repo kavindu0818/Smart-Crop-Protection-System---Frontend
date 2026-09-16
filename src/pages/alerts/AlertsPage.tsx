@@ -13,6 +13,7 @@ import { animalLabel, severityFor } from "@/lib/constants";
 import {
   fetchAllDetections,
   subscribeToWebSocketDetections,
+  resolveZoneName,
   type Detection,
 } from "@/lib/api";
 import { cn } from "@/lib/utils";
@@ -126,7 +127,7 @@ export function AlertsPage() {
                         </div>
                         <div className="flex items-center gap-1.5 text-xs text-zinc-300 drop-shadow-sm mt-0.5">
                           <MapPin className="h-3 w-3" />
-                          <span className="truncate">{alert.zoneName || alert.zoneId}</span>
+                          <span className="truncate">{alert.zoneName || resolveZoneName(alert.zoneId)}</span>
                         </div>
                       </div>
                       <div className="flex flex-col items-end text-white">
@@ -203,7 +204,7 @@ export function AlertsPage() {
                       </div>
                       <div>
                         <div className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-0.5">Location</div>
-                        <div className="font-medium text-foreground">{selectedAlert.zoneName || selectedAlert.zoneId}</div>
+                        <div className="font-medium text-foreground">{selectedAlert.zoneName || resolveZoneName(selectedAlert.zoneId)}</div>
                       </div>
                     </div>
 

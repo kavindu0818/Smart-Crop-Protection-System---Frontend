@@ -4,7 +4,7 @@ import { Menu, VolumeX, BellRing } from "lucide-react";
 import { SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 import { AppSidebar } from "@/components/layout/AppSidebar";
 import { AlertBanner } from "@/components/alerts/AlertBanner";
-import { subscribeToWebSocketDetections } from "@/lib/api";
+import { subscribeToWebSocketDetections, fetchZonesFromBackend, resolveZoneName } from "@/lib/api";
 import {
   useAppSelector,
   useAppDispatch,
@@ -37,8 +37,15 @@ function AppLayout() {
   //   1. Add it to the alarm slice (5-min TTL, persisted in sessionStorage).
   //   2. Start continuous 5-minute alarm sound loop (if enabled).
   useEffect(() => {
+    // Prime registered zones cache on application mount
+    fetchZonesFromBackend().catch(() => null);
+
     const unsubscribe = subscribeToWebSocketDetections((detection) => {
-      dispatch(addAlert(detection));
+      const cleanDetection = {
+        ...detection,
+        zoneName: detection.zoneName || resolveZoneName(detection.zoneId),
+      };
+      dispatch(addAlert(cleanDetection));
       startContinuousAlarm(dispatch, alarmSettings);
     });
     return () => unsubscribe();

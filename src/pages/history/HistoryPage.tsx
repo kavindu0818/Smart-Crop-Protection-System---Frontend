@@ -18,6 +18,7 @@ import {
   fetchAllDetections,
   subscribeToWebSocketDetections,
   fetchZonesFromBackend,
+  resolveZoneName,
   type Detection,
 } from "@/lib/api";
 import type { AnimalClass, Zone } from "@/lib/types";
@@ -195,7 +196,8 @@ export function HistoryPage() {
                 <tbody>
                   {pageItems.map((d) => {
                     const sev = severityFor(d.animalClass);
-                    const displayZone = d.zoneName || zones.find(z => z.id === d.zoneId)?.name || d.zoneId;
+                    const zone = zones.find((z) => z.id === d.zoneId || z.id === d.zoneName);
+                    const displayZone = (zone ? zone.name : null) || resolveZoneName(d.zoneName || d.zoneId);
                     return (
                       <tr key={d.id} className="border-t border-border hover:bg-brand-50">
                         <td className="px-4 py-2.5">{new Date(d.timestamp).toLocaleString()}</td>
@@ -232,7 +234,8 @@ export function HistoryPage() {
             <div className="flex flex-col gap-2 p-3 md:hidden">
               {pageItems.map((d) => {
                 const sev = severityFor(d.animalClass);
-                const displayZone = d.zoneName || zones.find(z => z.id === d.zoneId)?.name || d.zoneId;
+                const zone = zones.find((z) => z.id === d.zoneId || z.id === d.zoneName);
+                const displayZone = (zone ? zone.name : null) || resolveZoneName(d.zoneName || d.zoneId);
                 return (
                   <button
                     key={d.id}
@@ -315,7 +318,10 @@ export function HistoryPage() {
                 />
                 <Field
                   label="Zone"
-                  value={selected.zoneName || zones.find(z => z.id === selected.zoneId)?.name || selected.zoneId}
+                  value={
+                    (zones.find((z) => z.id === selected.zoneId || z.id === selected.zoneName)?.name) ||
+                    resolveZoneName(selected.zoneName || selected.zoneId)
+                  }
                 />
                 <Field label="Confidence" value={`${(selected.confidence * 100).toFixed(0)}%`} />
                 <Field label="Time" value={new Date(selected.timestamp).toLocaleString()} />

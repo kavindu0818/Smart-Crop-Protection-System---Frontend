@@ -24,11 +24,15 @@ import {
   fetchZonesFromBackend,
   saveZoneToBackend,
   deleteZoneFromBackend,
+  fetchCamerasFromBackend,
+  updateCameraZoneLink,
 } from "@/lib/api";
 import { cn } from "@/lib/utils";
+import type { CameraDevice } from "@/lib/types";
 
 export function ZonesPage() {
   const [zones, setZones] = useState<Zone[]>([]);
+  const [cameras, setCameras] = useState<CameraDevice[]>([]);
   const [editing, setEditing] = useState<Zone | null>(null);
   const [openBasicDialog, setOpenBasicDialog] = useState(false);
   const [cameraDrawerOpen, setCameraDrawerOpen] = useState(false);
@@ -38,6 +42,12 @@ export function ZonesPage() {
     fetchZonesFromBackend().then((backendZones) => {
       if (backendZones && Array.isArray(backendZones)) {
         setZones(backendZones);
+      }
+    });
+    // Fetch cameras so the zone drawer can show a camera picker
+    fetchCamerasFromBackend().then((backendCameras) => {
+      if (backendCameras && Array.isArray(backendCameras)) {
+        setCameras(backendCameras);
       }
     });
   }, []);
@@ -75,7 +85,20 @@ export function ZonesPage() {
   };
 
   const openEditCameraZone = (z: Zone) => {
-    setEditing(z);
+    // If cameraId is missing on the zone object, resolve from loaded cameras list
+    let resolvedZone = z;
+    if (!resolvedZone.cameraId) {
+      const linkedCam = cameras.find((c) => c.zoneId === z.id);
+      if (linkedCam) {
+        resolvedZone = {
+          ...z,
+          cameraId: linkedCam.id,
+          cameraIp: linkedCam.ipAddress,
+          ipWebcamUrl: linkedCam.ipWebcamUrl || linkedCam.ipAddress,
+        };
+      }
+    }
+    setEditing(resolvedZone);
     setCameraDrawerOpen(true);
   };
 
@@ -106,7 +129,25 @@ export function ZonesPage() {
 
     // Save zone to backend database
     try {
-      await saveZoneToBackend(z);
+      const saved = await saveZoneToBackend(z);
+      const savedZoneId = saved?.id || z.id;
+
+      // After zone is persisted, update the linked camera's zone_id in the Camera table
+      if (z.cameraId) {
+        await updateCameraZoneLink(z.cameraId, savedZoneId);
+        // Also update local camera state so the Cameras page reflects the link immediately
+        setCameras((prev) =>
+          prev.map((cam) => {
+            if (cam.id === z.cameraId) {
+              return { ...cam, zoneId: savedZoneId };
+            }
+            if (cam.zoneId === savedZoneId) {
+              return { ...cam, zoneId: undefined };
+            }
+            return cam;
+          }),
+        );
+      }
     } catch (err) {
       console.warn("Backend save delayed:", err);
     }
@@ -155,6 +196,7 @@ export function ZonesPage() {
           <CameraZoneDrawer
             initialZone={editing}
             onSave={saveZone}
+            cameras={cameras}
             onCancel={() => {
               setCameraDrawerOpen(false);
               setEditing(null);

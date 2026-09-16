@@ -8,6 +8,7 @@ import {
   subscribeToWebSocketDetections,
   fetchZonesFromBackend,
   fetchCamerasFromBackend,
+  resolveZoneName,
   type Detection,
 } from "@/lib/api";
 import type { Zone, CameraDevice } from "@/lib/types";
@@ -70,6 +71,11 @@ export function MonitoringPage() {
         setFeed(detData.slice(0, 25));
         setZones(zonesData || []);
         setCameras(camerasData || []);
+        
+        if (zonesData && zonesData.length > 0) {
+          setSelectedZoneId(zonesData[0].id);
+        }
+        
         setLoading(false);
       }
     });
@@ -122,13 +128,27 @@ export function MonitoringPage() {
 
           <div className="relative aspect-video overflow-hidden rounded-lg bg-slate-900">
             {camera ? (
-              <video
-                ref={videoRef}
-                className="h-full w-full object-cover"
-                autoPlay
-                playsInline
-                muted
-              />
+              camera.type === "phone_camera" || camera.type === "ip_camera" ? (
+                <img
+                  src={(camera.ipWebcamUrl || camera.ipAddress || "").replace(/\/+$/, "") + "/video"}
+                  className="h-full w-full object-cover"
+                  alt="Camera Live Feed"
+                  onError={(e) => {
+                    const el = e.currentTarget as HTMLImageElement;
+                    if (!el.src.includes("shot.jpg")) {
+                      el.src = (camera.ipWebcamUrl || camera.ipAddress || "").replace(/\/+$/, "") + "/shot.jpg";
+                    }
+                  }}
+                />
+              ) : (
+                <video
+                  ref={videoRef}
+                  className="h-full w-full object-cover"
+                  autoPlay
+                  playsInline
+                  muted
+                />
+              )
             ) : (
               <div className="flex h-full flex-col items-center justify-center gap-2 text-slate-400">
                 <Radio className="h-8 w-8 animate-pulse text-brand-500" />
@@ -164,8 +184,8 @@ export function MonitoringPage() {
             ) : (
               <ul className="flex flex-col gap-2.5 px-2">
                 {feed.map((det) => {
-                  const zone = zones.find((z) => z.id === det.zoneId);
-                  const displayZoneName = det.zoneName || zone?.name || det.zoneId;
+                  const zone = zones.find((z) => z.id === det.zoneId || z.id === det.zoneName);
+                  const displayZoneName = (zone ? zone.name : null) || resolveZoneName(det.zoneName || det.zoneId);
                   const sev = severityFor(det.animalClass);
                   return (
                     <li
