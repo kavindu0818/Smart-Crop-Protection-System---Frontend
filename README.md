@@ -74,6 +74,7 @@ The research focuses on developing an integrated crop protection solution that c
 The system was evaluated using detection accuracy, early-warning capability, processing time, response time, reliability, and functional test scenarios. The research achieved an overall **85.24% accuracy on the held-out test subset**, while additional functional tests verified clear detections, uncertain detections, non-target results, zone boundary cases, severity classification, and system response timing.
 
 Ai Service : https://github.com/kavindu0818/AI-Service-For-Resarch.git
+
 Smart-Crop-Protection-System---Backend: https://github.com/kavindu0818/Smart-Crop-Protection-System---Backend.git
 
 
