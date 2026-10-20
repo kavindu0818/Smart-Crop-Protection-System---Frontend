@@ -46,7 +46,7 @@ function AppLayout() {
         zoneName: detection.zoneName || resolveZoneName(detection.zoneId),
       };
       dispatch(addAlert(cleanDetection));
-      startContinuousAlarm(dispatch, alarmSettings);
+      startContinuousAlarm(dispatch, alarmSettings, cleanDetection);
     });
     return () => unsubscribe();
   }, [dispatch, alarmSettings]);

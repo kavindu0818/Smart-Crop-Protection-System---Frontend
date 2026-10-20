@@ -176,16 +176,10 @@ export function ZonesPage() {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Button
-            onClick={openNewBaseZone}
-            className="bg-emerald-600 hover:bg-emerald-500 text-white shadow-sm font-semibold"
+            onClick={openNewCameraZone}
+            className="bg-brand-700 hover:bg-brand-600 text-white shadow-sm font-semibold"
           >
-            <ImageIcon className="mr-1.5 h-4 w-4" /> Add Base Zone
-          </Button>
-          <Button onClick={openNewCameraZone} className="bg-brand-700 hover:bg-brand-500 shadow-sm">
-            <Camera className="mr-1.5 h-4 w-4" /> Draw Zone with Camera (OpenCV)
-          </Button>
-          <Button variant="outline" onClick={openNewBasicZone}>
-            <Plus className="mr-1 h-4 w-4" /> Add Basic Zone
+            <Plus className="mr-1.5 h-4 w-4" /> Add Zone
           </Button>
         </div>
       </div>

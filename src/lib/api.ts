@@ -18,6 +18,7 @@ export interface BackendDetectionDTO {
   imagePath?: string | null;
   detectedTime?: string | null;
   status?: string | null;
+  detectedArea?: string | null;
 }
 
 import type { AnimalClass, Severity, Detection, Zone } from "./types";
@@ -183,6 +184,7 @@ export function mapBackendDetectionToFrontend(dto: BackendDetectionDTO): Detecti
     deterrentActivated: severityFor(animalClass) !== "info",
     timestamp: dto.detectedTime || new Date().toISOString(),
     status: dto.status || "DETECTED",
+    detectedArea: dto.detectedArea || undefined,
   };
 }
 
@@ -554,6 +556,8 @@ export async function updateUserProfileInBackend(user: Partial<User>): Promise<b
   }
 }
 
+const CAMERAS_STORAGE_KEY = "cropguard_cached_cameras_v1";
+
 export async function fetchCamerasFromBackend(): Promise<CameraDevice[] | null> {
   try {
     const res = await fetch("/api/cameras", {
@@ -566,16 +570,39 @@ export async function fetchCamerasFromBackend(): Promise<CameraDevice[] | null> 
     }
     const data = await res.json();
     if (Array.isArray(data)) {
+      if (typeof window !== "undefined") {
+        try {
+          localStorage.setItem(CAMERAS_STORAGE_KEY, JSON.stringify(data));
+        } catch (_) {}
+      }
       return data;
     }
     return null;
   } catch (err) {
-    console.warn("Backend /api/cameras unavailable; using empty list:", err);
+    console.warn("Backend /api/cameras unavailable; checking local cache:", err);
+    if (typeof window !== "undefined") {
+      try {
+        const raw = localStorage.getItem(CAMERAS_STORAGE_KEY);
+        if (raw) return JSON.parse(raw);
+      } catch (_) {}
+    }
     return null;
   }
 }
 
 export async function saveCameraToBackend(camera: CameraDevice): Promise<CameraDevice | null> {
+  // Update local cache optimistically
+  if (typeof window !== "undefined") {
+    try {
+      const raw = localStorage.getItem(CAMERAS_STORAGE_KEY);
+      const list: CameraDevice[] = raw ? JSON.parse(raw) : [];
+      const idx = list.findIndex((c) => c.id === camera.id);
+      if (idx >= 0) list[idx] = camera;
+      else list.unshift(camera);
+      localStorage.setItem(CAMERAS_STORAGE_KEY, JSON.stringify(list));
+    } catch (_) {}
+  }
+
   try {
     const res = await fetch("/api/cameras", {
       method: "POST",

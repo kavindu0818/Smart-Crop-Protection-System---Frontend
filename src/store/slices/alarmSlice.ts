@@ -3,8 +3,9 @@ import { type Detection, resolveZoneName } from "@/lib/api";
 
 export interface AlarmSettings {
   enabled: boolean;
-  soundIndex: number; // 0-4
+  soundIndex: number; // 0-4 (global default)
   volume: number; // 0.0 – 1.0
+  animalSounds?: Record<string, number>; // per-animal sound overrides (animalClass → soundIndex)
 }
 
 export interface ActiveAlert {
@@ -319,17 +320,41 @@ function stopAlarmSoundLoop() {
   }
 }
 
-export function startContinuousAlarm(dispatch: Dispatch, settings: AlarmSettings) {
+// ─── Animal-aware sound resolution ────────────────────────────────────────────
+// Birds always trigger the "Alert Beep" (index 1).
+// All other animals use their per-animal override from settings.animalSounds,
+// falling back to the global settings.soundIndex.
+export function resolveAlarmSoundIndex(
+  settings: AlarmSettings,
+  animalClass?: string,
+): number {
+  const cls = (animalClass || "").toLowerCase().trim();
+  if (cls === "bird") {
+    return 1; // Always "Alert Beep" for birds
+  }
+  if (cls && settings.animalSounds && typeof settings.animalSounds[cls] === "number") {
+    return settings.animalSounds[cls];
+  }
+  return settings.soundIndex;
+}
+
+export function startContinuousAlarm(
+  dispatch: Dispatch,
+  settings: AlarmSettings,
+  detection?: { animalClass?: string },
+) {
   if (!settings.enabled) return;
 
   stopAlarmSoundLoop();
   dispatch(setAlarmPlaying(true));
 
-  playAlarmSound(settings.soundIndex, settings.volume);
+  const soundIndex = resolveAlarmSoundIndex(settings, detection?.animalClass);
+
+  playAlarmSound(soundIndex, settings.volume);
 
   _alarmIntervalId = setInterval(() => {
     if (settings.enabled) {
-      playAlarmSound(settings.soundIndex, settings.volume);
+      playAlarmSound(soundIndex, settings.volume);
     }
   }, 3000);
 

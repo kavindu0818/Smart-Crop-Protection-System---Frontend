@@ -13,6 +13,7 @@ import {
   Sparkles,
   Maximize,
   Compass,
+  RefreshCw,
   Image as ImageIcon,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -29,6 +30,48 @@ import {
 } from "@/components/ui/select";
 import type { Point, Zone, CameraDevice } from "@/lib/types";
 import { generateOffsetPolygon } from "@/lib/polygon-offset";
+import { cn } from "@/lib/utils";
+
+/** Clean base stream URL (strips trailing slashes, /video, /shot.jpg and adds http:// if protocol omitted) */
+export function cleanStreamBaseUrl(rawUrl: string): string {
+  let cleaned = (rawUrl || "").trim().replace(/\/+$/, "");
+  if (!cleaned) return "";
+  if (!/^https?:\/\//i.test(cleaned) && !/^rtsp:\/\//i.test(cleaned) && !cleaned.startsWith("/")) {
+    cleaned = `http://${cleaned}`;
+  }
+  if (cleaned.toLowerCase().endsWith("/video")) {
+    cleaned = cleaned.slice(0, -6).replace(/\/+$/, "");
+  } else if (cleaned.toLowerCase().endsWith("/shot.jpg")) {
+    cleaned = cleaned.slice(0, -9).replace(/\/+$/, "");
+  }
+  return cleaned;
+}
+
+/** Returns the live video stream URL (MJPEG /video endpoint or direct video stream) */
+export function getLiveVideoUrl(rawUrl: string): string {
+  let cleaned = (rawUrl || "").trim().replace(/\/+$/, "");
+  if (!cleaned) return "";
+  if (!/^https?:\/\//i.test(cleaned) && !/^rtsp:\/\//i.test(cleaned) && !cleaned.startsWith("/")) {
+    cleaned = `http://${cleaned}`;
+  }
+  if (/\.(mjpg|mjpeg|cgi|mp4|webm)/i.test(cleaned)) {
+    return cleaned;
+  }
+  if (cleaned.toLowerCase().endsWith("/video")) {
+    return cleaned;
+  }
+  if (cleaned.toLowerCase().endsWith("/shot.jpg")) {
+    cleaned = cleaned.slice(0, -9).replace(/\/+$/, "");
+  }
+  return `${cleaned}/video`;
+}
+
+/** Returns the snapshot URL (/shot.jpg) */
+export function getSnapshotUrl(rawUrl: string): string {
+  const base = cleanStreamBaseUrl(rawUrl);
+  if (!base) return "";
+  return `${base}/shot.jpg`;
+}
 
 export interface CameraZoneDrawerProps {
   initialZone?: Zone | null;
@@ -79,7 +122,12 @@ export function CameraZoneDrawer({
     "";
 
   // IP Webcam URL (auto-filled from camera_devices or initialZone)
-  const [ipWebcamUrlInput, setIpWebcamUrlInput] = useState(initialIpUrl);
+  const [ipWebcamUrlInput, setIpWebcamUrlInput] = useState(() => cleanStreamBaseUrl(initialIpUrl));
+
+  // Stream status tracking
+  const [streamLoading, setStreamLoading] = useState(false);
+  const [streamError, setStreamError] = useState(false);
+  const [streamKey, setStreamKey] = useState(0);
 
   // Selected camera from the registered cameras list
   const [selectedCameraId, setSelectedCameraId] = useState<string>(initialCamId);
@@ -116,12 +164,15 @@ export function CameraZoneDrawer({
         "";
 
       if (url) {
-        setIpWebcamUrlInput(url);
+        setIpWebcamUrlInput(cleanStreamBaseUrl(url));
       }
 
       if (cam?.type === "phone_camera" || cam?.type === "ip_camera" || cam?.type === "rtsp_stream" || url) {
         setSourceMode("ip_webcam");
         stopCamera();
+        setStreamError(false);
+        setStreamLoading(true);
+        setStreamKey((k) => k + 1);
       } else if (cam?.type === "default_webcam") {
         setSourceMode("camera");
         startCamera();
@@ -132,32 +183,38 @@ export function CameraZoneDrawer({
   /** When user picks a camera from the dropdown, auto-fill IP and switch source mode */
   const handleCameraSelect = (camId: string) => {
     setSelectedCameraId(camId);
+    setStreamError(false);
     if (!camId) {
       return;
     }
     const cam = cameras.find((c) => c.id === camId);
     if (!cam) return;
 
+    const rawUrl = cam.ipWebcamUrl || cam.ipAddress || "";
+    const cleanUrl = cleanStreamBaseUrl(rawUrl);
+
     if (cam.type === "phone_camera") {
-      // Phone camera — auto-switch to IP Webcam stream mode for live boundary drawing
-      const url = cam.ipWebcamUrl || (cam.ipAddress ? cam.ipAddress : "");
-      setIpWebcamUrlInput(url);
+      // Phone camera — auto-switch to IP Webcam live stream mode for live boundary drawing
+      setIpWebcamUrlInput(cleanUrl || rawUrl);
       setSourceMode("ip_webcam");
       stopCamera();
+      setStreamLoading(true);
+      setStreamKey((k) => k + 1);
     } else if (cam.type === "default_webcam") {
       // Built-in / USB webcam — use the browser getUserMedia stream
       setSourceMode("camera");
       startCamera();
     } else {
       // ip_camera, rtsp_stream, usb_camera — use IP Webcam stream if URL available
-      const url = cam.ipWebcamUrl || (cam.ipAddress ? cam.ipAddress : "");
-      if (url) {
-        setIpWebcamUrlInput(url);
+      if (cleanUrl) {
+        setIpWebcamUrlInput(cleanUrl);
         setSourceMode("ip_webcam");
         stopCamera();
+        setStreamLoading(true);
+        setStreamKey((k) => k + 1);
       } else {
-        setSourceMode("image");
-        stopCamera();
+        setSourceMode("camera");
+        startCamera();
       }
     }
   };
@@ -691,8 +748,7 @@ export function CameraZoneDrawer({
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {/* Source Mode Toggle — tabs for Image and Live Laptop Camera.
-              Phone Camera (ip_webcam) activates automatically when selected from dropdown. */}
+          {/* Source Mode Toggle — options for Base Zone Image, Phone Camera, and Live Camera */}
           <div className="flex items-center rounded-lg border bg-muted p-1">
             <Button
               type="button"
@@ -701,32 +757,44 @@ export function CameraZoneDrawer({
               onClick={() => {
                 setSourceMode("image");
                 stopCamera();
-                setSelectedCameraId("");
-                setIpWebcamUrlInput("");
               }}
               className="h-7 text-xs gap-1.5"
             >
               <ImageIcon className="h-3.5 w-3.5" /> Base Zone Image
             </Button>
-            {/* Phone Camera tab — shown automatically when ip_webcam mode is active */}
-            {sourceMode === "ip_webcam" && (
-              <Button
-                type="button"
-                size="sm"
-                variant="default"
-                className="h-7 text-xs gap-1.5 cursor-default"
-              >
-                <span className="text-sm">📱</span> Phone Camera
-              </Button>
-            )}
+            <Button
+              type="button"
+              size="sm"
+              variant={sourceMode === "ip_webcam" ? "default" : "ghost"}
+              onClick={() => {
+                setSourceMode("ip_webcam");
+                stopCamera();
+                const phoneCam =
+                  cameras.find((c) => c.type === "phone_camera") ||
+                  cameras.find((c) => !!(c.ipWebcamUrl || c.ipAddress));
+                if (phoneCam) {
+                  setSelectedCameraId(phoneCam.id);
+                  const url = phoneCam.ipWebcamUrl || phoneCam.ipAddress || "";
+                  if (url) setIpWebcamUrlInput(cleanStreamBaseUrl(url));
+                }
+                setStreamError(false);
+                setStreamLoading(true);
+                setStreamKey((k) => k + 1);
+              }}
+              className="h-7 text-xs gap-1.5"
+            >
+              <span className="text-sm">📱</span> Phone Camera
+            </Button>
             <Button
               type="button"
               size="sm"
               variant={sourceMode === "camera" ? "default" : "ghost"}
               onClick={() => {
                 setSourceMode("camera");
-                setSelectedCameraId("");
-                setIpWebcamUrlInput("");
+                const webCam = cameras.find((c) => c.type === "default_webcam");
+                if (webCam) {
+                  setSelectedCameraId(webCam.id);
+                }
                 startCamera();
               }}
               className="h-7 text-xs gap-1.5"
@@ -755,26 +823,64 @@ export function CameraZoneDrawer({
                 />
               </div>
             ) : sourceMode === "ip_webcam" ? (
-              /* Phone Camera IP Webcam MJPEG stream — auto-activated when phone camera is selected */
-              <div className="relative h-full w-full bg-zinc-950">
+              /* Phone Camera IP Webcam live MJPEG stream */
+              <div className="relative h-full w-full bg-zinc-950 flex items-center justify-center overflow-hidden">
                 {ipWebcamUrlInput.trim() ? (
-                  <img
-                    src={`${ipWebcamUrlInput.trim().replace(/\/+$/, "")}/video`}
-                    alt="Phone Camera Live Feed"
-                    className="h-full w-full object-contain"
-                    onError={(e) => {
-                      const el = e.target as HTMLImageElement;
-                      // Fallback: try shot.jpg snapshot if /video fails
-                      if (!el.src.includes("shot.jpg")) {
-                        el.src = `${ipWebcamUrlInput.trim().replace(/\/+$/, "")}/shot.jpg`;
-                      }
-                    }}
-                  />
+                  <>
+                    <img
+                      key={`stream-${streamKey}-${ipWebcamUrlInput.trim()}`}
+                      src={streamError ? getSnapshotUrl(ipWebcamUrlInput) : getLiveVideoUrl(ipWebcamUrlInput)}
+                      alt="Phone Camera Live Feed"
+                      className="h-full w-full object-contain select-none"
+                      onLoad={() => {
+                        setStreamLoading(false);
+                      }}
+                      onError={(e) => {
+                        const el = e.currentTarget as HTMLImageElement;
+                        const shot = getSnapshotUrl(ipWebcamUrlInput);
+                        if (!streamError && shot && !el.src.includes("shot.jpg")) {
+                          setStreamError(true);
+                          el.src = shot;
+                        } else {
+                          setStreamError(true);
+                          setStreamLoading(false);
+                        }
+                      }}
+                    />
+                    {streamLoading && (
+                      <div className="absolute inset-0 flex items-center justify-center bg-black/60 text-white gap-2 pointer-events-none z-10">
+                        <div className="h-5 w-5 animate-spin rounded-full border-2 border-emerald-500 border-t-transparent" />
+                        <span className="text-xs font-medium">Connecting to Phone Camera Live Feed...</span>
+                      </div>
+                    )}
+                    {streamError && (
+                      <div className="absolute bottom-14 left-4 right-4 z-20 flex items-center justify-between rounded-lg bg-black/90 p-2.5 text-xs text-amber-300 border border-amber-500/30 backdrop-blur">
+                        <div className="flex items-center gap-2">
+                          <span className="text-base">⚠️</span>
+                          <span>Live stream disconnected. Displaying snapshot fallback.</span>
+                        </div>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => {
+                            setStreamError(false);
+                            setStreamLoading(true);
+                            setStreamKey((k) => k + 1);
+                          }}
+                          className="h-6 text-[10px] bg-zinc-900 border-zinc-700 text-white hover:bg-zinc-800"
+                        >
+                          <RefreshCw className="mr-1 h-3 w-3" /> Reconnect
+                        </Button>
+                      </div>
+                    )}
+                  </>
                 ) : (
                   <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 text-zinc-400 text-center p-6">
                     <span className="text-5xl">📱</span>
                     <p className="text-sm font-semibold text-white">Phone Camera Selected</p>
-                    <p className="text-xs text-zinc-400">Make sure IP Webcam app is running on your phone and both devices are on the same Wi-Fi network.</p>
+                    <p className="text-xs text-zinc-400 max-w-sm">
+                      Select a camera from the dropdown on the right or enter your IP Webcam URL to start the live video feed.
+                    </p>
                   </div>
                 )}
               </div>
@@ -803,8 +909,14 @@ export function CameraZoneDrawer({
                 {sourceMode === "image"
                   ? "Base Zone Image (zone.jpg)"
                   : sourceMode === "ip_webcam"
-                  ? `📱 Phone Camera — ${ipWebcamUrlInput.trim() || "No URL"}`
-                  : "Default Camera (Device 0)"}
+                  ? (() => {
+                      const selCam = cameras.find((c) => c.id === selectedCameraId);
+                      return `📱 ${selCam ? selCam.name : "Phone Camera"} — ${ipWebcamUrlInput.trim() || "Live Feed"}`;
+                    })()
+                  : (() => {
+                      const selCam = cameras.find((c) => c.id === selectedCameraId);
+                      return `📷 ${selCam ? selCam.name : "Default Camera (Device 0)"}`;
+                    })()}
               </span>
 
               {enableBuffer && (
@@ -917,61 +1029,142 @@ export function CameraZoneDrawer({
           <div className="flex flex-col gap-4">
             {/* ─── Camera Selection Dropdown ─────────────────────────── */}
             {cameras.length > 0 && (
-              <div className="rounded-lg border border-brand-500/30 bg-brand-500/5 p-3 flex flex-col gap-2">
-                <Label className="flex items-center gap-1.5 text-sm font-semibold">
-                  <Camera className="h-3.5 w-3.5 text-brand-500" />
+              <div className="rounded-lg border border-brand-500/30 bg-brand-500/5 p-3.5 flex flex-col gap-2.5">
+                <Label className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
+                  <Camera className="h-4 w-4 text-brand-600 dark:text-brand-400" />
                   Select Camera
                 </Label>
                 <Select
                   value={selectedCameraId}
                   onValueChange={handleCameraSelect}
                 >
-                  <SelectTrigger id="cam-select">
+                  <SelectTrigger id="cam-select" className="w-full bg-background">
                     <SelectValue placeholder="-- Choose a registered camera --" />
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="">-- No camera selected --</SelectItem>
-                    {cameras.map((cam) => (
-                      <SelectItem key={cam.id} value={cam.id}>
-                        <span className="flex items-center gap-2">
-                          <span>
-                            {cam.type === "phone_camera" ? "📱" :
-                             cam.type === "default_webcam" ? "💻" :
-                             cam.type === "ip_camera" ? "🌐" :
-                             cam.type === "rtsp_stream" ? "📡" : "🔌"}
-                          </span>
-                          <span className="font-medium">{cam.name}</span>
-                          <span className="text-xs text-muted-foreground">
-                            {cam.ipAddress || cam.ipWebcamUrl || "—"}
-                          </span>
-                        </span>
-                      </SelectItem>
-                    ))}
+                    {cameras.map((cam) => {
+                      const camIp = cam.ipWebcamUrl || cam.ipAddress || "";
+                      return (
+                        <SelectItem key={cam.id} value={cam.id}>
+                          <div className="flex items-center justify-between gap-2 w-full text-left">
+                            <span className="flex items-center gap-1.5 font-medium truncate">
+                              <span>
+                                {cam.type === "phone_camera" ? "📱" :
+                                 cam.type === "default_webcam" ? "💻" :
+                                 cam.type === "ip_camera" ? "🌐" :
+                                 cam.type === "rtsp_stream" ? "📡" : "🔌"}
+                              </span>
+                              <span>{cam.name}</span>
+                            </span>
+                            {camIp && (
+                              <span className="text-[11px] font-mono text-muted-foreground shrink-0">
+                                {camIp.replace(/^https?:\/\//i, "")}
+                              </span>
+                            )}
+                          </div>
+                        </SelectItem>
+                      );
+                    })}
                   </SelectContent>
                 </Select>
+
+                {/* Selected Camera Details Card with Full IP Address Display */}
                 {selectedCameraId && (() => {
                   const cam = cameras.find((c) => c.id === selectedCameraId);
-                  return cam ? (
-                    <div className="flex items-center gap-2 rounded-md bg-brand-500/10 px-2.5 py-1.5 text-[11px]">
-                      <span className="font-semibold text-brand-700 dark:text-brand-300">Camera ID:</span>
-                      <code className="font-mono text-foreground">{cam.id}</code>
-                      <span className="mx-1 text-muted-foreground">·</span>
-                      <span className="font-semibold text-brand-700 dark:text-brand-300">IP:</span>
-                      <code className="font-mono text-foreground">
-                        {cam.ipWebcamUrl || cam.ipAddress || "N/A"}
-                      </code>
-                      <span
-                        className={`ml-auto rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
-                          cam.status === "online"
-                            ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-400"
-                            : "bg-zinc-100 text-zinc-500 dark:bg-zinc-800 dark:text-zinc-400"
-                        }`}
-                      >
-                        {cam.status}
-                      </span>
+                  if (!cam) return null;
+                  const fullIp =
+                    cam.ipWebcamUrl ||
+                    cam.ipAddress ||
+                    (cam.type === "default_webcam"
+                      ? "Integrated Video Device (USB/Internal)"
+                      : "Not configured");
+
+                  return (
+                    <div className="flex flex-col gap-2.5 rounded-lg border border-brand-500/20 bg-background/95 p-3 text-xs shadow-sm">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold text-foreground flex items-center gap-1.5 truncate">
+                          <span>
+                            {cam.type === "phone_camera" ? "📱" : cam.type === "default_webcam" ? "💻" : "🌐"}
+                          </span>
+                          <span className="truncate">{cam.name}</span>
+                        </span>
+                        <span
+                          className={cn(
+                            "rounded-full px-2 py-0.5 text-[10px] font-bold uppercase shrink-0",
+                            cam.status === "online"
+                              ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-400 border border-emerald-500/20"
+                              : "bg-zinc-100 text-zinc-500 dark:bg-zinc-800 dark:text-zinc-400"
+                          )}
+                        >
+                          {cam.status}
+                        </span>
+                      </div>
+
+                      {/* Dedicated IP Address Row — Full text shown clearly, never cut off */}
+                      <div className="flex flex-col gap-1">
+                        <div className="flex items-center justify-between text-[11px] text-muted-foreground font-medium">
+                          <span>Camera IP / Stream Address:</span>
+                          {cam.type === "phone_camera" && (
+                            <span className="text-emerald-600 dark:text-emerald-400 text-[10px] font-semibold">
+                              ● Live Feed Ready
+                            </span>
+                          )}
+                        </div>
+                        <div className="rounded bg-muted/70 p-2 border font-mono text-xs">
+                          <code className="text-foreground font-semibold break-all select-all">
+                            {fullIp}
+                          </code>
+                        </div>
+                      </div>
+
+                      {/* Camera ID and Hardware Type */}
+                      <div className="flex items-center justify-between text-[11px] text-muted-foreground border-t pt-1.5">
+                        <span>
+                          Camera ID: <code className="font-mono text-foreground font-semibold">{cam.id}</code>
+                        </span>
+                        <span className="capitalize">{cam.type.replace(/_/g, " ")}</span>
+                      </div>
                     </div>
-                  ) : null;
+                  );
                 })()}
+              </div>
+            )}
+
+            {/* Direct Phone Camera Stream URL input when Phone Camera mode is active */}
+            {sourceMode === "ip_webcam" && (
+              <div className="rounded-lg border border-brand-500/20 bg-brand-500/5 p-3 flex flex-col gap-2">
+                <Label htmlFor="ipwc-stream-input" className="flex items-center gap-1.5 text-xs font-semibold">
+                  <span>📱</span> Phone Camera Live Stream URL
+                </Label>
+                <div className="flex items-center gap-1.5">
+                  <Input
+                    id="ipwc-stream-input"
+                    value={ipWebcamUrlInput}
+                    onChange={(e) => {
+                      setIpWebcamUrlInput(e.target.value);
+                      setStreamError(false);
+                    }}
+                    placeholder="http://192.168.1.6:8080"
+                    className="font-mono text-xs h-8 bg-background"
+                  />
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      setStreamError(false);
+                      setStreamLoading(true);
+                      setStreamKey((k) => k + 1);
+                    }}
+                    className="h-8 text-xs shrink-0 bg-background hover:bg-muted"
+                  >
+                    <RefreshCw className="mr-1 h-3 w-3" /> Connect
+                  </Button>
+                </div>
+                <p className="text-[10px] text-muted-foreground">
+                  Stream from IP Webcam app (e.g. <code className="font-mono text-foreground">http://192.168.1.6:8080</code>).
+                </p>
               </div>
             )}
 

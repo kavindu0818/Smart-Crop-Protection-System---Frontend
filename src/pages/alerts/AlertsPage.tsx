@@ -208,6 +208,18 @@ export function AlertsPage() {
                       </div>
                     </div>
 
+                    {selectedAlert.detectedArea && (
+                      <div className="flex items-start gap-3">
+                        <div className="rounded-md bg-brand-100 p-2 text-brand-700 dark:bg-brand-900/30 dark:text-brand-400">
+                          <Eye className="h-4 w-4" />
+                        </div>
+                        <div>
+                          <div className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-0.5">Detected Area</div>
+                          <div className="font-medium text-foreground">{selectedAlert.detectedArea}</div>
+                        </div>
+                      </div>
+                    )}
+
                     <div className="flex items-start gap-3">
                       <div className="rounded-md bg-brand-100 p-2 text-brand-700 dark:bg-brand-900/30 dark:text-brand-400">
                         <Clock className="h-4 w-4" />

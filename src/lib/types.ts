@@ -52,6 +52,7 @@ export interface Detection {
   deterrentActivated: boolean;
   timestamp: string;
   status?: string;
+  detectedArea?: string;
 }
 
 export interface User {

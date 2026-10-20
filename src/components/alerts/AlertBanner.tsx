@@ -99,8 +99,8 @@ function AlertBannerItem({ alert: a }: AlertBannerItemProps) {
   }, [dispatch]);
 
   const handleReplayAlarm = useCallback(() => {
-    startContinuousAlarm(dispatch, settings);
-  }, [dispatch, settings]);
+    startContinuousAlarm(dispatch, settings, { animalClass: a.detection.animalClass });
+  }, [dispatch, settings, a.detection.animalClass]);
 
   const handleDismiss = useCallback(() => {
     dispatch(dismissAlert(a.detection.id));
@@ -138,7 +138,7 @@ function AlertBannerItem({ alert: a }: AlertBannerItemProps) {
           </span>
         </div>
 
-        <div className={cn("mt-1 flex items-center gap-2 text-xs font-medium", cfg.mutedColor)}>
+        <div className={cn("mt-1 flex flex-wrap items-center gap-2 text-xs font-medium", cfg.mutedColor)}>
           <span>Confidence: {Math.round(a.detection.confidence * 100)}%</span>
           <span>&middot;</span>
           <span>{new Date(a.detection.timestamp).toLocaleTimeString()}</span>
@@ -146,6 +146,12 @@ function AlertBannerItem({ alert: a }: AlertBannerItemProps) {
             <>
               <span>&middot;</span>
               <span className="uppercase tracking-wider">{a.detection.status}</span>
+            </>
+          )}
+          {a.detection.detectedArea && (
+            <>
+              <span>&middot;</span>
+              <span className="font-semibold">Area: {a.detection.detectedArea}</span>
             </>
           )}
         </div>
