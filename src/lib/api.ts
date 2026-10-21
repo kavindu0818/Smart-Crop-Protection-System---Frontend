@@ -184,7 +184,7 @@ export function mapBackendDetectionToFrontend(dto: BackendDetectionDTO): Detecti
     deterrentActivated: severityFor(animalClass) !== "info",
     timestamp: dto.detectedTime || new Date().toISOString(),
     status: dto.status || "DETECTED",
-    detectedArea: dto.detectedArea || undefined,
+    detectedArea: dto.detectedArea || (dto as any).detected_area || undefined,
   };
 }
 

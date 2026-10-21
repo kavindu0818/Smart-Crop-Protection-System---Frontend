@@ -151,7 +151,7 @@ function AlertBannerItem({ alert: a }: AlertBannerItemProps) {
           {a.detection.detectedArea && (
             <>
               <span>&middot;</span>
-              <span className="font-semibold">Area: {a.detection.detectedArea}</span>
+              <span className="font-semibold">Detect Area: {a.detection.detectedArea}</span>
             </>
           )}
         </div>

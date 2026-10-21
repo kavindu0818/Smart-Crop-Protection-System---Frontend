@@ -214,7 +214,7 @@ export function AlertsPage() {
                           <Eye className="h-4 w-4" />
                         </div>
                         <div>
-                          <div className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-0.5">Detected Area</div>
+                          <div className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-0.5">Detect Area</div>
                           <div className="font-medium text-foreground">{selectedAlert.detectedArea}</div>
                         </div>
                       </div>
